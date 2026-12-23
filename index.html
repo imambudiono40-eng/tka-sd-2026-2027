@@ -421,116 +421,6 @@
             }
         };
 
-        function getActiveFirebaseConfig() {
-            // Prioritas 1: config dari environment (preview)
-            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-                try { return JSON.parse(__firebase_config); } catch (e) {}
-            }
-            // Prioritas 2: config yang ditempel user di Panel Proktor (untuk GitHub Pages)
-            try {
-                const raw = localStorage.getItem(FB_CONFIG_KEY);
-                if (raw) return JSON.parse(raw);
-            } catch (e) {}
-            return null;
-        }
-
-        function getCloudDocRef() {
-            if (!cloud.db || !window.FB_SDK) return null;
-            return window.FB_SDK.doc(cloud.db, 'artifacts', cloud.appId, 'public', 'data', 'tka_state', 'shared_v1');
-        }
-
-        async function pushToCloud() {
-            if (cloud.status !== 'online' || !cloud.user || cloud.isApplyingRemote) return;
-            const ref = getCloudDocRef();
-            if (!ref) return;
-            try {
-                await window.FB_SDK.setDoc(ref, {
-                    updatedAt: new Date().toISOString(),
-                    settingsJson: JSON.stringify(state.settings),
-                    studentsJson: JSON.stringify(state.students),
-                    bankSoalJson: JSON.stringify(BANK_SOAL)
-                });
-            } catch (err) {
-                console.warn('Gagal mengirim update ke Firebase:', err);
-            }
-        }
-
-        window.initCloudSync = async function() {
-            const cfg = getActiveFirebaseConfig();
-            if (!cfg || !cfg.apiKey || !cfg.projectId || !window.FB_SDK) {
-                cloud.status = 'local';
-                render();
-                return;
-            }
-            try {
-                cloud.status = 'connecting';
-                render();
-
-                const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, getFirestore, onSnapshot } = window.FB_SDK;
-                const app = initializeApp(cfg);
-                cloud.auth = getAuth(app);
-                cloud.db = getFirestore(app);
-
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    const cred = await signInWithCustomToken(cloud.auth, __initial_auth_token);
-                    cloud.user = cred.user;
-                } else {
-                    const cred = await signInAnonymously(cloud.auth);
-                    cloud.user = cred.user;
-                }
-
-                if (!cloud.user) return;
-
-                if (typeof cloud.unsubDoc === 'function') cloud.unsubDoc();
-
-                const ref = getCloudDocRef();
-                cloud.unsubDoc = onSnapshot(ref, (snap) => {
-                    cloud.status = 'online';
-                    cloud.errorMsg = '';
-                    if (snap.exists()) {
-                        const data = snap.data();
-                        cloud.isApplyingRemote = true;
-                        try {
-                            if (data.settingsJson) state.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(data.settingsJson) };
-                            if (data.studentsJson) {
-                                const parsedStudents = JSON.parse(data.studentsJson);
-                                if (Array.isArray(parsedStudents) && parsedStudents.length > 0) {
-                                    state.students = parsedStudents.map(s => createStudent(s));
-                                }
-                            }
-                            if (data.bankSoalJson) {
-                                const parsedBank = JSON.parse(data.bankSoalJson);
-                                if (parsedBank && typeof parsedBank === 'object') {
-                                    BANK_SOAL = parsedBank;
-                                }
-                            }
-                            saveLocalOnly();
-                        } catch (e) {
-                            console.warn('Error parsing cloud snapshot:', e);
-                        } finally {
-                            cloud.isApplyingRemote = false;
-                        }
-                        // Jangan mengganggu siswa yang sedang mengetik/memilih jika di layar exam, cukup update status badge bila perlu
-                        if (state.view !== 'exam') render();
-                    } else {
-                        // Dokumen belum ada di Firestore -> unggah state awal
-                        pushToCloud();
-                        render();
-                    }
-                }, (err) => {
-                    console.error('Firestore onSnapshot error:', err);
-                    cloud.status = 'error';
-                    cloud.errorMsg = err.message || 'Gagal sinkronisasi';
-                    render();
-                });
-            } catch (err) {
-                console.error('Inisialisasi Firebase gagal:', err);
-                cloud.status = 'error';
-                cloud.errorMsg = err.message || 'Konfigurasi Firebase tidak valid';
-                render();
-            }
-        };
-
         function loadState() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEY);
@@ -578,66 +468,28 @@
             pushToCloud();
         }
 
-        // Modal Pengaturan Firebase untuk GitHub Pages
+        // Modal Info Koneksi Firebase Realtime Database
         function openFirebaseModal() {
-            let currentJson = '';
-            try { currentJson = localStorage.getItem(FB_CONFIG_KEY) || ''; } catch (e) {}
-            if (!currentJson) {
-                currentJson = JSON.stringify({
-                    apiKey: "PASTE_API_KEY",
-                    authDomain: "nama-project.firebaseapp.com",
-                    projectId: "nama-project",
-                    storageBucket: "nama-project.appspot.com",
-                    messagingSenderId: "1234567890",
-                    appId: "1:1234567890:web:abcdef"
-                }, null, 2);
-            }
+            const statusText = cloud.status === 'online'
+                ? 'Terhubung (Online / Real-time)'
+                : (cloud.status === 'connecting' ? 'Menghubungkan...' : 'Terputus / Error: ' + (cloud.errorMsg || 'Cek internet & Rules'));
             openModal(`
                 <div class="p-5 overflow-y-auto">
                     <div class="flex items-center justify-between mb-2">
-                        <h3 class="font-bold text-slate-800 text-base">Pengaturan Firebase (GitHub Pages)</h3>
+                        <h3 class="font-bold text-slate-800 text-base">Status Firebase Realtime Database</h3>
                         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-xl leading-none">&times;</button>
                     </div>
-                    <p class="text-xs text-slate-500 mb-3 leading-relaxed">
-                        Tempel <b>firebaseConfig</b> dalam format JSON dari Firebase Console agar data proktor & siswa di GitHub Pages tersinkronisasi real-time. Pastikan <b>Firestore Database</b> dan <b>Anonymous Sign-In</b> sudah diaktifkan.
-                    </p>
-                    <textarea id="fb-config-input" rows="8" class="w-full font-mono text-[11px] p-3 rounded-xl border border-slate-300 bg-slate-50 focus:ring-2 focus:ring-navy-600 outline-none">${escapeHtml(currentJson)}</textarea>
-                    <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
-                        <button type="button" onclick="clearFirebaseConfig()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">Putuskan / Mode Lokal</button>
-                        <div class="flex gap-2">
-                            <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">Tutup</button>
-                            <button type="button" onclick="saveFirebaseConfig()" class="px-4 py-2 rounded-xl bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold">Simpan & Hubungkan</button>
-                        </div>
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5 mb-3">
+                        <div><b>Project ID:</b> <span class="font-mono">${escapeHtml(firebaseConfig.projectId)}</span></div>
+                        <div><b>Database URL:</b> <span class="font-mono break-all">${escapeHtml(firebaseConfig.databaseURL)}</span></div>
+                        <div><b>Status:</b> <span class="font-bold ${cloud.status === 'online' ? 'text-emerald-700' : 'text-amber-700'}">${escapeHtml(statusText)}</span></div>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">Tutup</button>
+                        <button type="button" onclick="closeModal(); initCloudSync();" class="px-4 py-2 rounded-xl bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold">Hubungkan Ulang</button>
                     </div>
                 </div>
             `, 'max-w-lg');
-        }
-
-        function saveFirebaseConfig() {
-            const raw = (document.getElementById('fb-config-input')?.value || '').trim();
-            try {
-                const parsed = JSON.parse(raw);
-                if (!parsed.apiKey || !parsed.projectId) {
-                    return showToast('JSON wajib memiliki apiKey dan projectId.', 'error');
-                }
-                localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(parsed, null, 2));
-                closeModal();
-                showToast('Konfigurasi Firebase disimpan. Menghubungkan...', 'info');
-                window.initCloudSync();
-            } catch (err) {
-                showToast('Format JSON tidak valid! Periksa tanda kutip & koma.', 'error');
-            }
-        }
-
-        function clearFirebaseConfig() {
-            localStorage.removeItem(FB_CONFIG_KEY);
-            if (typeof cloud.unsubDoc === 'function') cloud.unsubDoc();
-            cloud.status = 'local';
-            cloud.db = null;
-            cloud.user = null;
-            closeModal();
-            showToast('Kembali ke Mode Lokal.', 'info');
-            render();
         }
 
         // =========================================================================
