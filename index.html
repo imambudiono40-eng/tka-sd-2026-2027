@@ -1,0 +1,2106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Simulasi TKA SD 2026/2027 - Cloud & GitHub Pages</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        navy: {
+                            950: '#061f33',
+                            900: '#0B3954',
+                            800: '#10496b',
+                            700: '#006494',
+                            600: '#0077B6',
+                            100: '#E0F2FE',
+                            50: '#F0F9FF'
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            color: #1e293b;
+        }
+        /* Custom ANBK-like Radio & Checkbox */
+        .anbk-radio {
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border: 2px solid #64748b;
+            border-radius: 50%;
+            display: inline-grid;
+            place-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.15s ease;
+        }
+        .anbk-radio:checked {
+            border-color: #0077B6;
+            background-color: #0077B6;
+        }
+        .anbk-radio:checked::before {
+            content: "";
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #ffffff;
+        }
+        .anbk-checkbox {
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border: 2px solid #64748b;
+            border-radius: 6px;
+            display: inline-grid;
+            place-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.15s ease;
+        }
+        .anbk-checkbox:checked {
+            border-color: #0077B6;
+            background-color: #0077B6;
+        }
+        .anbk-checkbox:checked::before {
+            content: "\2713";
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 800;
+            line-height: 1;
+        }
+        .exam-font-sm { font-size: 0.92rem; line-height: 1.55; }
+        .exam-font-md { font-size: 1.05rem; line-height: 1.65; }
+        .exam-font-lg { font-size: 1.22rem; line-height: 1.75; }
+
+        /* Print Layout khusus Kartu Peserta Ujian TKA (A4 Grid 2x2) */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 8mm;
+            }
+            body {
+                background: #ffffff !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            #app, #toast-container, #modal-backdrop {
+                display: none !important;
+            }
+            #print-cards-area {
+                display: block !important;
+                width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #ffffff !important;
+            }
+            .print-grid {
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 6mm !important;
+            }
+            .exam-card-wrapper {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Area Khusus Cetak Kartu Peserta -->
+    <div id="print-cards-area" class="hidden"></div>
+
+    <!-- Container Notifikasi Toast -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Modal Global -->
+    <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 hidden items-center justify-center p-4" onclick="handleBackdropClick(event)">
+        <div id="modal-content" class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden max-h-[92vh] flex flex-col"></div>
+    </div>
+
+    <!-- Root Aplikasi -->
+    <div id="app" class="flex-1 flex flex-col"></div>
+
+    <!-- Firebase JS SDK CDN (compat v10.12.2 untuk GitHub Pages tanpa build step) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+    <script>
+        // =========================================================================
+        // 0. KONFIGURASI FIREBASE (TERTANAM / HARDCODED UNTUK GITHUB PAGES)
+        // =========================================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyDdj7HdIL2VGro8AtrT0eroW3UkbmvxvHI",
+            authDomain: "tka-sd-2026-7e6ca.firebaseapp.com",
+            databaseURL: "https://tka-sd-2026-7e6ca-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "tka-sd-2026-7e6ca",
+            storageBucket: "tka-sd-2026-7e6ca.firebasestorage.app",
+            messagingSenderId: "460107253425",
+            appId: "1:460107253425:web:5b5d6f6810a4408be80490",
+            measurementId: "G-0VD3M5NXRX"
+        };
+
+        // =========================================================================
+        // 1. KONFIGURASI & UTILITAS KEAMANAN
+        // =========================================================================
+        const STORAGE_KEY = 'TKA_SD_2026_2027_CLOUD_V2';
+        const COL_STATE = 'tka_state';
+        const DOC_CONFIG = 'config';
+        const DOC_BANK = 'bank_soal';
+        const COL_PESERTA = 'tka_peserta';
+        const COL_HASIL = 'tka_hasil';
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function generateToken() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let out = '';
+            for (let i = 0; i < 6; i++) {
+                out += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return out;
+        }
+
+        function formatTimer(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+        }
+
+        function showToast(msg, type) {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const palette = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-slate-900',
+                info: 'bg-navy-900 text-white'
+            };
+            const el = document.createElement('div');
+            el.className = (palette[type] || palette.info) + ' px-4 py-3 rounded-xl shadow-lg text-sm font-semibold pointer-events-auto transition-opacity duration-300';
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 320);
+            }, 3200);
+        }
+
+        function openModal(html, maxWidthClass) {
+            const backdrop = document.getElementById('modal-backdrop');
+            const content = document.getElementById('modal-content');
+            content.className = 'bg-white rounded-2xl shadow-2xl w-full ' + (maxWidthClass || 'max-w-md') + ' overflow-hidden max-h-[92vh] flex flex-col';
+            content.innerHTML = html;
+            backdrop.classList.remove('hidden');
+            backdrop.classList.add('flex');
+        }
+
+        function closeModal() {
+            const backdrop = document.getElementById('modal-backdrop');
+            backdrop.classList.add('hidden');
+            backdrop.classList.remove('flex');
+        }
+
+        function handleBackdropClick(e) {
+            if (e.target.id === 'modal-backdrop') closeModal();
+        }
+
+        // =========================================================================
+        // 2. DATA DEFAULT BANK SOAL (30 BIN, 30 MTK, 12 KARAKTER, 12 SULINGJAR)
+        // =========================================================================
+        const SUBTEST_ORDER = ['bindo', 'mtk', 'karakter', 'sulingjar'];
+
+        const SUBTEST_INFO = {
+            bindo: {
+                key: 'bindo',
+                title: 'Bahasa Indonesia',
+                fullTitle: 'Tahap 1: Bahasa Indonesia (Literasi)',
+                isSurvey: false
+            },
+            mtk: {
+                key: 'mtk',
+                title: 'Matematika',
+                fullTitle: 'Tahap 2: Matematika (Numerasi)',
+                isSurvey: false
+            },
+            karakter: {
+                key: 'karakter',
+                title: 'Survei Karakter',
+                fullTitle: 'Tahap 3: Survei Karakter (Profil Pelajar Pancasila)',
+                isSurvey: true
+            },
+            sulingjar: {
+                key: 'sulingjar',
+                title: 'Survei Lingkungan Belajar',
+                fullTitle: 'Tahap 4: Survei Lingkungan Belajar (Sulingjar)',
+                isSurvey: true
+            }
+        };
+
+        const DEFAULT_BANK = {
+            bindo: [
+                { id: 'BIN-01', type: 'PG', domain: 'Teks Informasi', stimulus: 'Sampah plastik sulit terurai di tanah. Jika dibuang ke sungai, sampah tersebut dapat menyumbat aliran air dan menyebabkan banjir saat musim hujan.', question: 'Ide pokok paragraf tersebut adalah ...', options: ['Musim hujan selalu menyebabkan banjir', 'Dampak buruk sampah plastik bagi lingkungan', 'Cara mengolah sampah plastik menjadi kerajinan', 'Aliran sungai yang sangat deras'], answer: 1 },
+                { id: 'BIN-02', type: 'PGK', domain: 'Teks Informasi', stimulus: 'Penyu laut sering mengira kantong plastik yang mengapung di laut sebagai ubur-ubur. Jika tertelan, penyu bisa tersedak. Membawa tas kain saat berbelanja membantu mengurangi sampah plastik.', question: 'Pilihlah dua pernyataan yang sesuai dengan isi teks! (Bisa pilih lebih dari satu)', options: ['Penyu memakan tas kain di laut.', 'Kantong plastik dapat membahayakan penyu laut.', 'Membawa tas kain dapat mengurangi sampah plastik.', 'Ubur-ubur terbuat dari plastik.'], answer: [1, 2] },
+                { id: 'BIN-03', type: 'BS', domain: 'Teks Informasi', labels: ['Sesuai', 'Tidak Sesuai'], stimulus: 'Gerakan 3M Plus: (1) Menguras bak mandi seminggu sekali, (2) Menutup rapat tempat penampungan air, (3) Mendaur ulang barang bekas agar tidak menjadi sarang nyamuk Aedes aegypti.', question: 'Tentukan Sesuai atau Tidak Sesuai pernyataan berikut!', statements: [{ text: 'Bak mandi sebaiknya dikuras minimal satu minggu sekali.', correct: 0 }, { text: 'Barang bekas sebaiknya dibakar di halaman rumah.', correct: 1 }, { text: 'Nyamuk penyebab DBD adalah Aedes aegypti.', correct: 0 }] },
+                { id: 'BIN-04', type: 'PG', domain: 'Kosakata', stimulus: 'Penggunaan panel surya sangat ramah lingkungan dan dapat menghemat biaya listrik rumah tangga.', question: 'Makna frasa ramah lingkungan adalah ...', options: ['Harganya sangat murah', 'Tidak mencemari atau merusak alam', 'Mudah rusak saat hujan', 'Hanya digunakan pada malam hari'], answer: 1 },
+                { id: 'BIN-05', type: 'PG', domain: 'Teks Informasi', stimulus: 'Kemarau panjang membuat air waduk menyusut. Banyak petani menunda masa tanam padi karena saluran irigasi kering.', question: 'Simpulan paragraf tersebut adalah ...', options: ['Petani tidak suka menanam padi', 'Kemarau panjang mengganggu pertanian akibat kekurangan air', 'Waduk selalu penuh di musim kemarau', 'Saluran irigasi tidak diperlukan petani'], answer: 1 },
+                { id: 'BIN-06', type: 'PG', domain: 'Kebahasaan', stimulus: 'Kalimat: Para atlit berlatih keras di stadion untuk pertandingan nasional.', question: 'Perbaikan kata tidak baku yang tepat adalah ...', options: ['atlit menjadi atlet', 'stadion menjadi setadion', 'nasional menjadi nasyonal', 'keras menjadi keraz'], answer: 0 },
+                { id: 'BIN-07', type: 'PG', domain: 'Teks Prosedur', stimulus: 'Aturan minum obat batuk anak: Usia 2-5 tahun: 3 x 2,5 ml. Usia 6-12 tahun: 3 x 5 ml. Kocok dahulu sebelum diminum.', question: 'Raka berusia 10 tahun. Dosis yang tepat untuk Raka adalah ...', options: ['3 kali sehari 2,5 ml', '3 kali sehari 5 ml setelah dikocok', '1 kali sehari 15 ml', '3 kali sehari 10 ml'], answer: 1 },
+                { id: 'BIN-08', type: 'PGK', domain: 'Perbandingan Teks', stimulus: 'Teks 1: Komodo adalah kadal terbesar yang hidup di Pulau Komodo. Teks 2: Orangutan adalah kera besar asli hutan Kalimantan dan Sumatra.', question: 'Pilih dua persamaan kedua teks tersebut!', options: ['Keduanya membahas satwa asli Indonesia.', 'Keduanya menyebutkan habitat alami satwa.', 'Keduanya membahas hewan pemakan buah saja.', 'Keduanya tinggal di lautan dalam.'], answer: [0, 1] },
+                { id: 'BIN-09', type: 'BS', domain: 'Teks Informasi', labels: ['Benar', 'Salah'], stimulus: 'Sarapan pagi memberi energi bagi tubuh setelah tidur semalaman. Anak yang rutin sarapan cenderung lebih fokus saat belajar di kelas.', question: 'Tentukan Benar atau Salah pernyataan berikut!', statements: [{ text: 'Sarapan membantu meningkatkan fokus belajar siswa.', correct: 0 }, { text: 'Tubuh tidak butuh energi di pagi hari.', correct: 1 }] },
+                { id: 'BIN-10', type: 'PG', domain: 'Iklan', stimulus: 'Slogan: "Satu Pohon Sejuta Kehidupan. Mari Hijaukan Bumi dari Halaman Rumah!"', question: 'Tujuan iklan layanan masyarakat tersebut adalah ...', options: ['Menjual bibit pohon mahal', 'Mengajak warga menanam pohon', 'Melarang warga memiliki halaman', 'Mempromosikan lomba lari'], answer: 1 },
+                { id: 'BIN-11', type: 'PG', domain: 'Teks Prosedur', stimulus: '(1) Siram daun dengan air EM4. (2) Kumpulkan daun kering. (3) Tutup wadah 3 minggu. (4) Masukkan daun ke tong.', question: 'Urutan membuat kompos yang benar adalah ...', options: ['(2)-(4)-(1)-(3)', '(2)-(1)-(4)-(3)', '(4)-(2)-(1)-(3)', '(1)-(2)-(4)-(3)'], answer: 0 },
+                { id: 'BIN-12', type: 'PG', domain: 'Teks Informasi', stimulus: 'Museum Geologi Bandung menyimpan koleksi fosil purba, batuan, dan mineral.', question: 'Pertanyaan yang jawabannya terdapat pada kalimat tersebut adalah ...', options: ['Kapan museum didirikan?', 'Apa saja koleksi Museum Geologi Bandung?', 'Berapa harga tiket masuk?', 'Siapa pendiri museum?'], answer: 1 },
+                { id: 'BIN-13', type: 'PG', domain: 'Hubungan Kalimat', stimulus: 'Bermain gawai terlalu lama dapat membuat mata lelah. Oleh karena itu, orang tua perlu membatasi waktunya.', question: 'Hubungan antar kalimat dalam paragraf tersebut adalah ...', options: ['Pertentangan', 'Perbandingan', 'Sebab-akibat', 'Persamaan'], answer: 2 },
+                { id: 'BIN-14', type: 'PG', domain: 'Ejaan', stimulus: 'Ibu membeli jeruk, apel, dan mangga di Pasar Beringharjo.', question: 'Penggunaan huruf kapital yang tepat terdapat pada kata ...', options: ['jeruk dan apel', 'Pasar Beringharjo', 'mangga', 'membeli'], answer: 1 },
+                { id: 'BIN-15', type: 'BS', domain: 'Fakta & Opini', labels: ['Fakta', 'Opini'], stimulus: 'Perhatikan pernyataan tentang Gunung Bromo berikut ini.', question: 'Tentukan apakah pernyataan termasuk Fakta atau Opini!', statements: [{ text: 'Gunung Bromo berada di Provinsi Jawa Timur.', correct: 0 }, { text: 'Pemandangan Bromo adalah yang paling indah di seluruh dunia.', correct: 1 }, { text: 'Ketinggian Gunung Bromo sekitar 2.329 mdpl.', correct: 0 }] },
+                { id: 'BIN-16', type: 'PG', domain: 'Teks Sastra', stimulus: 'Kancil melihat anak rusa terperosok ke lubang. Tanpa ragu, kancil segera mencari batang kayu panjang untuk menolongnya.', question: 'Watak tokoh Kancil dalam cerita tersebut adalah ...', options: ['Sombong', 'Penolong dan peduli', 'Pemalu', 'Licik'], answer: 1 },
+                { id: 'BIN-17', type: 'PG', domain: 'Teks Sastra', stimulus: 'Pagi itu, kancil berjalan menyusuri tepi hutan yang masih berkabut tipis.', question: 'Latar waktu dan tempat cerita tersebut adalah ...', options: ['Siang hari di sungai', 'Pagi hari di tepi hutan', 'Sore hari di gua', 'Malam hari di padang rumput'], answer: 1 },
+                { id: 'BIN-18', type: 'PGK', domain: 'Teks Sastra', stimulus: 'Belalang bernyanyi sepanjang musim panas, sedangkan Semut rajin menyimpan makanan. Saat musim dingin, Belalang kelaparan dan Semut berbagi makanan.', question: 'Pilih dua amanat dari fabel tersebut!', options: ['Kita harus rajin bekerja mempersiapkan masa depan.', 'Kita harus saling menolong saat teman kesusahan.', 'Bermalas-malasan adalah sikap yang baik.', 'Jangan mau berbagi dengan teman.'], answer: [0, 1] },
+                { id: 'BIN-19', type: 'PG', domain: 'Puisi', stimulus: 'Wahai sahabatku, kau hadir bagai pelita di kala gulita.', question: 'Makna kata pelita dalam puisi tersebut adalah ...', options: ['Harta benda', 'Penerang atau penunjuk jalan', 'Angin kencang', 'Awan mendung'], answer: 1 },
+                { id: 'BIN-20', type: 'BS', domain: 'Pantun', labels: ['Benar', 'Salah'], stimulus: 'Pergi ke pasar membeli mangga, / Jangan lupa membeli kedondong. / Hormati selalu ayah dan bunda, / Agar hidupmu selalu tertolong.', question: 'Tentukan Benar atau Salah mengenai pantun tersebut!', statements: [{ text: 'Pantun bersajak a-b-a-b.', correct: 0 }, { text: 'Baris 1 dan 2 merupakan isi pantun.', correct: 1 }, { text: 'Isi pantun berisi nasihat berbakti kepada orang tua.', correct: 0 }] },
+                { id: 'BIN-21', type: 'PG', domain: 'Ungkapan', stimulus: 'Meskipun selalu juara kelas, Nadia tidak pernah tinggi hati kepada teman-temannya.', question: 'Arti ungkapan tinggi hati adalah ...', options: ['Sombong', 'Pemarah', 'Cerdas', 'Rajin'], answer: 0 },
+                { id: 'BIN-22', type: 'PG', domain: 'Teks Sastra', stimulus: 'Riko menemukan dompet Pak Budi di halaman sekolah. Setelah terdiam sejenak, Riko segera mengembalikannya kepada Pak Budi.', question: 'Sikap terpuji yang ditunjukkan Riko adalah ...', options: ['Penakut', 'Jujur dan bertanggung jawab', 'Egois', 'Ceroboh'], answer: 1 },
+                { id: 'BIN-23', type: 'PG', domain: 'Teks Sastra', stimulus: 'Berkat ketekunan belajar setiap malam, Bima berhasil meraih beasiswa prestasi di sekolahnya.', question: 'Apa yang kemungkinan terjadi jika Bima malas belajar?', options: ['Tetap mendapat beasiswa', 'Tidak meraih beasiswa prestasi', 'Menjadi juara dunia', 'Tidak perlu bersekolah'], answer: 1 },
+                { id: 'BIN-24', type: 'PG', domain: 'Majas', stimulus: 'Nyiur melambai-lambai di tepi pantai menyambut wisatawan.', question: 'Kalimat tersebut menggunakan majas ...', options: ['Hiperbola', 'Personifikasi', 'Metafora', 'Litotes'], answer: 1 },
+                { id: 'BIN-25', type: 'PGK', domain: 'Drama', stimulus: 'Sari: "Maaf Din, bukumu tidak sengaja ketumpahan air." Dina: "Tidak apa-apa, ayo kita keringkan bersama."', question: 'Pilih dua nilai keteladanan dari dialog tersebut!', options: ['Sari berani mengakui kesalahan.', 'Dina memiliki sifat pemaaf.', 'Sari menyalahkan Dina.', 'Dina marah besar kepada Sari.'], answer: [0, 1] },
+                { id: 'BIN-26', type: 'PG', domain: 'Peribahasa', stimulus: 'Peribahasa: "Bagai air di daun talas."', question: 'Arti peribahasa tersebut adalah ...', options: ['Pendirian yang sangat kuat', 'Orang yang tidak tetap pendiriannya', 'Orang yang sangat dermawan', 'Pekerjaan yang sangat mudah'], answer: 1 },
+                { id: 'BIN-27', type: 'BS', domain: 'Syair', labels: ['Sesuai', 'Tidak Sesuai'], stimulus: 'Dengarlah wahai anakanda muda, / Rajin belajar jangan ditunda, / Ilmu berguna sepanjang masa, / Bekal hidupmu di hari tua.', question: 'Tentukan Sesuai atau Tidak Sesuai pernyataan berikut!', statements: [{ text: 'Syair bersajak a-a-a-a.', correct: 0 }, { text: 'Syair memiliki sampiran pada dua baris awal.', correct: 1 }, { text: 'Syair berisi nasihat agar rajin belajar.', correct: 0 }] },
+                { id: 'BIN-28', type: 'PG', domain: 'Teks Sastra', stimulus: 'Guntur menggelegar di langit gelap. Rani memeluk bantal erat-erat sambil berdoa agar badai cepat reda.', question: 'Suasana yang tergambar dalam cerita adalah ...', options: ['Mencekam dan menakutkan', 'Lucu dan ceria', 'Ramai dan meriah', 'Tenang dan damai'], answer: 0 },
+                { id: 'BIN-29', type: 'PG', domain: 'Tema', stimulus: 'Ibu meminta Bayu mematikan keran air di kamar mandi saat bak sudah penuh.', question: 'Tema percakapan tersebut adalah ...', options: ['Penghematan air bersih', 'Olahraga pagi', 'Wisata alam', 'Seni tari daerah'], answer: 0 },
+                { id: 'BIN-30', type: 'PG', domain: 'Alur Cerita', stimulus: 'Setelah berlatih keras selama tiga bulan, tim sepak bola SD Nusantara akhirnya mengangkat piala juara.', question: 'Tahapan alur pada kutipan cerita tersebut adalah ...', options: ['Pengenalan tokoh', 'Munculnya masalah', 'Klimaks', 'Penyelesaian (resolusi)'], answer: 3 }
+            ],
+            mtk: [
+                { id: 'MTK-01', type: 'PG', domain: 'Bilangan', stimulus: 'Ibu membeli 2 1/2 kg tepung terigu, lalu digunakan 1,25 kg untuk membuat kue.', question: 'Sisa tepung terigu ibu sekarang adalah ... kg.', options: ['1,25', '1,50', '1,75', '2,25'], answer: 0 },
+                { id: 'MTK-02', type: 'PGK', domain: 'Bilangan', stimulus: 'Waktu tempuh lari: Andi 3/4 jam (45 menit), Budi 0,8 jam (48 menit), Candra 42 menit.', question: 'Pilih dua pernyataan yang benar!', options: ['Waktu tempuh Andi 45 menit.', 'Budi lebih cepat dari Candra.', 'Candra adalah pelari tercepat.', 'Selisih waktu Budi dan Andi adalah 10 menit.'], answer: [0, 2] },
+                { id: 'MTK-03', type: 'BS', domain: 'FPB', labels: ['Benar', 'Salah'], stimulus: 'Pak Rahmat memiliki 48 apel dan 64 jeruk yang dibagi sama banyak ke dalam beberapa kantong.', question: 'Tentukan Benar atau Salah pernyataan berikut!', statements: [{ text: 'Jumlah kantong terbanyak adalah 16 kantong (FPB).', correct: 0 }, { text: 'Setiap kantong berisi 4 apel dan 3 jeruk.', correct: 1 }, { text: 'Total buah per kantong adalah 7 buah.', correct: 0 }] },
+                { id: 'MTK-04', type: 'PG', domain: 'KPK', stimulus: 'Lampu merah menyala setiap 6 detik, kuning 8 detik, dan hijau 12 detik. Menyala bersama pukul 19.15.00.', question: 'Ketiga lampu menyala bersama lagi pukul ...', options: ['19.15.24', '19.15.36', '19.15.48', '19.16.00'], answer: 0 },
+                { id: 'MTK-05', type: 'PG', domain: 'Bilangan Bulat', stimulus: 'Hitung hasil dari: -18 + 24 : (-3) x 4', question: 'Hasil operasi hitung tersebut adalah ...', options: ['-50', '-26', '8', '14'], answer: 0 },
+                { id: 'MTK-06', type: 'PG', domain: 'Persen', stimulus: 'Tas sekolah seharga Rp150.000,00 mendapat diskon 20%.', question: 'Uang yang harus dibayarkan adalah ...', options: ['Rp110.000,00', 'Rp120.000,00', 'Rp130.000,00', 'Rp135.000,00'], answer: 1 },
+                { id: 'MTK-07', type: 'PGK', domain: 'Pecahan', stimulus: 'Diketahui bilangan: 65% ; 0,68 ; 5/8 (0,625) ; 2/3 (0,667).', question: 'Pilih dua pernyataan yang benar!', options: ['Bilangan terbesar adalah 0,68.', 'Bilangan terkecil adalah 65%.', 'Urutan terkecil: 5/8 ; 65% ; 2/3 ; 0,68.', 'Nilai 5/8 lebih besar dari 0,68.'], answer: [0, 2] },
+                { id: 'MTK-08', type: 'BS', domain: 'Bilangan Bulat', labels: ['Sesuai', 'Tidak Sesuai'], stimulus: 'Suhu kulkas mula-mula -4°C. Suhu naik 2°C setiap 10 menit selama 40 menit.', question: 'Tentukan Sesuai atau Tidak Sesuai!', statements: [{ text: 'Total kenaikan suhu adalah 8°C.', correct: 0 }, { text: 'Suhu akhir kulkas adalah 12°C.', correct: 1 }, { text: 'Suhu akhir berada di atas 0°C.', correct: 0 }] },
+                { id: 'MTK-09', type: 'PG', domain: 'Perbandingan', stimulus: 'Perbandingan tabungan Sinta : Dewi = 3 : 5. Jumlah uang mereka Rp240.000,00.', question: 'Selisih uang tabungan mereka adalah ...', options: ['Rp30.000,00', 'Rp60.000,00', 'Rp90.000,00', 'Rp150.000,00'], answer: 1 },
+                { id: 'MTK-10', type: 'PG', domain: 'Akar Pangkat Tiga', stimulus: 'Volume sebuah akuarium kubus adalah 3.375 cm³.', question: 'Panjang rusuk akuarium tersebut adalah ... cm.', options: ['13', '15', '25', '35'], answer: 1 },
+                { id: 'MTK-11', type: 'PG', domain: 'Geometri', stimulus: 'Sebuah persegi panjang memiliki panjang 14 cm dan lebar 8 cm.', question: 'Keliling dan luas persegi panjang berturut-turut adalah ...', options: ['44 cm dan 112 cm²', '22 cm dan 112 cm²', '44 cm dan 96 cm²', '112 cm dan 44 cm²'], answer: 0 },
+                { id: 'MTK-12', type: 'PG', domain: 'Geometri', stimulus: 'Taman berbentuk segitiga memiliki alas 16 cm dan tinggi 9 cm.', question: 'Luas segitiga tersebut adalah ... cm².', options: ['64', '72', '128', '144'], answer: 1 },
+                { id: 'MTK-13', type: 'BS', domain: 'Volume Balok', labels: ['Benar', 'Salah'], stimulus: 'Bak mandi balok berukuran 100 cm x 60 cm x 80 cm baru terisi air setengah bagian.', question: 'Tentukan Benar atau Salah pernyataan berikut!', statements: [{ text: 'Volume penuh bak mandi adalah 480 liter.', correct: 0 }, { text: 'Air saat ini berjumlah 240 liter.', correct: 0 }, { text: 'Diperlukan tambahan 300 liter agar penuh.', correct: 1 }] },
+                { id: 'MTK-14', type: 'PG', domain: 'Kecepatan', stimulus: 'Jarak rumah ke sekolah 2,4 km. Edo bersepeda dengan kecepatan 12 km/jam dan berangkat pukul 06.35.', question: 'Edo tiba di sekolah pukul ...', options: ['06.45', '06.47', '06.50', '06.55'], answer: 1 },
+                { id: 'MTK-15', type: 'PGK', domain: 'Bangun Ruang', stimulus: 'Perhatikan sifat-sifat bangun ruang kubus.', question: 'Pilih dua sifat yang benar tentang kubus!', options: ['Memiliki 6 sisi persegi yang sama luas.', 'Memiliki 12 rusuk sama panjang.', 'Alas dan tutupnya berbentuk lingkaran.', 'Memiliki 6 titik sudut.'], answer: [0, 1] },
+                { id: 'MTK-16', type: 'PG', domain: 'Lingkaran', stimulus: 'Piring hias berbentuk lingkaran berjari-jari 14 cm (π = 22/7).', question: 'Luas piring hias tersebut adalah ... cm².', options: ['88', '154', '308', '616'], answer: 3 },
+                { id: 'MTK-17', type: 'PG', domain: 'Satuan Berat', stimulus: 'Persediaan beras 1,5 ton. Terjual 4,5 kuintal, lalu datang lagi 250 kg.', question: 'Persediaan beras sekarang adalah ... kg.', options: ['1.100', '1.300', '1.500', '1.700'], answer: 1 },
+                { id: 'MTK-18', type: 'PG', domain: 'Sudut', stimulus: 'Jarum jam menunjukkan pukul 04.00 tepat.', question: 'Besar sudut terkecil kedua jarum jam adalah ...', options: ['60°', '90°', '120°', '150°'], answer: 2 },
+                { id: 'MTK-19', type: 'BS', domain: 'Skala', labels: ['Benar', 'Salah'], stimulus: 'Denah berskala 1 : 200. Panjang lapangan pada denah 12 cm dan lebar 8 cm.', question: 'Tentukan Benar atau Salah!', statements: [{ text: 'Panjang lapangan sebenarnya 24 meter.', correct: 0 }, { text: 'Lebar lapangan sebenarnya 160 meter.', correct: 1 }, { text: 'Luas lapangan sebenarnya 384 m².', correct: 0 }] },
+                { id: 'MTK-20', type: 'PG', domain: 'Bangun Datar', stimulus: 'Segiempat dengan 2 pasang sisi sejajar sama panjang dan 4 sudut siku-siku, tetapi panjang berbeda dengan lebar.', question: 'Bangun datar yang dimaksud adalah ...', options: ['Belah ketupat', 'Jajargenjang', 'Persegi panjang', 'Trapesium'], answer: 2 },
+                { id: 'MTK-21', type: 'PG', domain: 'Statistika', stimulus: 'Pengunjung perpustakaan: Senin 15 siswa, Selasa 20 siswa, Rabu 12 siswa, Kamis 25 siswa.', question: 'Total pengunjung selama empat hari adalah ... siswa.', options: ['62', '70', '72', '75'], answer: 2 },
+                { id: 'MTK-22', type: 'PG', domain: 'Rata-rata', stimulus: 'Nilai ulangan Matematika 6 siswa: 80, 90, 75, 85, 95, 85.', question: 'Nilai rata-rata (mean) data tersebut adalah ...', options: ['82,5', '85,0', '86,5', '87,0'], answer: 1 },
+                { id: 'MTK-23', type: 'PGK', domain: 'Statistika', stimulus: 'Data berat badan (kg): 34, 35, 36, 35, 38, 35, 37, 36, 34, 35.', question: 'Pilih dua pernyataan yang benar!', options: ['Modus data adalah 35 kg.', 'Berat tertinggi adalah 38 kg.', 'Median data adalah 37 kg.', 'Siswa dengan berat 38 kg berjumlah 3 orang.'], answer: [0, 1] },
+                { id: 'MTK-24', type: 'BS', domain: 'Peluang', labels: ['Sesuai', 'Tidak Sesuai'], stimulus: 'Kantong berisi 5 kelereng merah, 3 biru, dan 2 kuning.', question: 'Tentukan Sesuai atau Tidak Sesuai!', statements: [{ text: 'Peluang terambil merah paling besar.', correct: 0 }, { text: 'Peluang terambil kuning adalah 2/10 atau 0,2.', correct: 0 }, { text: 'Peluang biru lebih besar dari merah.', correct: 1 }] },
+                { id: 'MTK-25', type: 'PG', domain: 'Diagram Lingkaran', stimulus: '40 siswa gemar: Sepak bola 40%, Bulu tangkis 25%, Renang 20%, sisanya Tenis meja.', question: 'Banyak siswa yang gemar tenis meja adalah ... siswa.', options: ['4', '6', '8', '10'], answer: 1 },
+                { id: 'MTK-26', type: 'PG', domain: 'Rata-rata', stimulus: 'Rata-rata 4 ulangan Dinda adalah 82. Agar rata-rata 5 ulangan menjadi 84.', question: 'Nilai ulangan ke-5 yang harus diraih Dinda adalah ...', options: ['88', '90', '92', '94'], answer: 2 },
+                { id: 'MTK-27', type: 'PG', domain: 'Tabel Data', stimulus: 'Panen jagung: 2022 = 120 ton, 2023 = 155 ton, 2024 = 145 ton, 2025 = 165 ton.', question: 'Kenaikan tertinggi terjadi pada periode ...', options: ['2022 ke 2023', '2023 ke 2024', '2024 ke 2025', 'Semua sama'], answer: 0 },
+                { id: 'MTK-28', type: 'PG', domain: 'Peluang', stimulus: 'Sebuah dadu bermata enam dilempar satu kali.', question: 'Peluang muncul mata dadu bilangan prima (2, 3, 5) adalah ...', options: ['1/6', '2/6', '3/6', '4/6'], answer: 2 },
+                { id: 'MTK-29', type: 'BS', domain: 'Statistika', labels: ['Benar', 'Salah'], stimulus: 'Data ukuran sepatu 7 siswa: 36, 37, 37, 38, 39, 40, 41.', question: 'Tentukan Benar atau Salah!', statements: [{ text: 'Median data tersebut adalah 38.', correct: 0 }, { text: 'Jangkauan data adalah 5.', correct: 0 }, { text: 'Modus ukuran sepatu adalah 38.', correct: 1 }] },
+                { id: 'MTK-30', type: 'PG', domain: 'Rata-rata', stimulus: 'Penjualan buku: Senin 32, Selasa 28, Rabu 40, Kamis 35. Rata-rata 5 hari (Senin-Jumat) adalah 35 buku.', question: 'Banyak buku terjual pada hari Jumat adalah ... buku.', options: ['35', '38', '40', '42'], answer: 2 }
+            ],
+            karakter: [
+                { id: 'KAR-01', type: 'SURVEI', domain: 'Berakhlak Mulia', stimulus: 'Teman tidak sengaja menjatuhkan kotak bekal makanannya di lantai kelas.', question: 'Saya membantu membersihkan lantai dan menawarkan berbagi bekal kepada teman tersebut.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-02', type: 'SURVEI', domain: 'Kejujuran', stimulus: 'Saat ulangan harian, saya lupa rumus sementara buku catatan ada di dalam laci.', question: 'Saya tetap mengerjakan sesuai kemampuan sendiri dan tidak membuka buku catatan.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-03', type: 'SURVEI', domain: 'Religius', stimulus: 'Sebelum dan sesudah kegiatan belajar di kelas dimulai.', question: 'Saya berdoa dengan khusyuk sesuai agama dan keyakinan saya.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-04', type: 'SURVEI', domain: 'Kebinekaan', stimulus: 'Di kelas ada teman baru dengan logat bicara dan adat berbeda.', question: 'Saya senang berteman dengannya dan menghargai perbedaan budayanya.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-05', type: 'SURVEI', domain: 'Toleransi', stimulus: 'Ketika teman berbeda agama sedang menjalankan ibadah.', question: 'Saya menjaga ketenangan agar tidak mengganggu ibadah teman tersebut.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-06', type: 'SURVEI', domain: 'Gotong Royong', stimulus: 'Kelompok mendapat tugas membuat mading kelas.', question: 'Saya bekerja sama dan membagi tugas secara adil dengan anggota kelompok.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-07', type: 'SURVEI', domain: 'Peduli Lingkungan', stimulus: 'Saat diadakan kerja bakti Jumat bersih di sekolah.', question: 'Saya ikut memungut sampah dengan antusias tanpa menunggu disuruh guru.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-08', type: 'SURVEI', domain: 'Demokratis', stimulus: 'Dalam musyawarah pemilihan ketua kelas, usulan saya tidak terpilih.', question: 'Saya menghormati hasil musyawarah dan mendukung ketua kelas terpilih.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-09', type: 'SURVEI', domain: 'Mandiri', stimulus: 'Setiap malam sebelum berangkat sekolah keesokan harinya.', question: 'Saya menyiapkan buku pelajaran dan seragam sendiri sesuai jadwal.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-10', type: 'SURVEI', domain: 'Pantang Menyerah', stimulus: 'Ketika nilai latihan Matematika saya kurang memuaskan.', question: 'Saya belajar lebih giat dan berlatih memperbaiki kesalahan jawaban saya.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-11', type: 'SURVEI', domain: 'Bernalar Kritis', stimulus: 'Saya mendengar kabar belum pasti bahwa besok sekolah libur.', question: 'Saya menanyakan kebenarannya kepada guru sebelum menyebarkan kabar tersebut.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] },
+                { id: 'KAR-12', type: 'SURVEI', domain: 'Kreatif', stimulus: 'Di rumah ada botol plastik bekas air mineral yang menumpuk.', question: 'Saya punya ide memanfaatkannya menjadi tempat pensil atau pot tanaman hias.', options: ['Sangat Tidak Sesuai', 'Tidak Sesuai', 'Sesuai', 'Sangat Sesuai'], weights: [1, 2, 3, 4] }
+            ],
+            sulingjar: [
+                { id: 'SLB-01', type: 'SURVEI', domain: 'Kualitas Pembelajaran', stimulus: 'Penyampaian materi oleh guru di dalam kelas.', question: 'Guru menjelaskan pelajaran dengan bahasa yang jelas dan mudah dipahami.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-02', type: 'SURVEI', domain: 'Dukungan Guru', stimulus: 'Saat siswa mengalami kesulitan memahami soal atau materi.', question: 'Guru membimbing siswa dengan sabar dan memberi kesempatan bertanya.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-03', type: 'SURVEI', domain: 'Umpan Balik', stimulus: 'Setelah tugas atau ulangan dikumpulkan.', question: 'Guru membahas hasil tugas agar saya tahu bagian yang perlu diperbaiki.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-04', type: 'SURVEI', domain: 'Ketertiban Kelas', stimulus: 'Suasana belajar selama jam pelajaran berlangsung.', question: 'Suasana kelas terasa tertib, nyaman, dan kondusif untuk belajar.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-05', type: 'SURVEI', domain: 'Keamanan Sekolah', stimulus: 'Perasaan saya saat berada di lingkungan sekolah.', question: 'Saya merasa aman dari perundungan (bullying) dan kekerasan di sekolah.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-06', type: 'SURVEI', domain: 'Penanganan Masalah', stimulus: 'Jika terjadi perselisihan antarsiswa di sekolah.', question: 'Guru menangani masalah dengan adil dan memberikan nasihat mendidik.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-07', type: 'SURVEI', domain: 'Kebersihan & Sanitasi', stimulus: 'Kondisi ruang kelas, halaman, dan toilet sekolah.', question: 'Kelas bersih serta fasilitas cuci tangan dan toilet berfungsi dengan baik.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-08', type: 'SURVEI', domain: 'Inklusivitas', stimulus: 'Perlakuan guru terhadap semua peserta didik.', question: 'Guru memperlakukan semua siswa secara adil tanpa membeda-bedakan.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-09', type: 'SURVEI', domain: 'Kesetaraan', stimulus: 'Kesempatan mengikuti kegiatan dan organisasi kelas.', question: 'Siswa laki-laki dan perempuan memiliki kesempatan yang sama di sekolah.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-10', type: 'SURVEI', domain: 'Fasilitas Literasi', stimulus: 'Ketersediaan buku bacaan di perpustakaan atau pojok baca.', question: 'Sekolah menyediakan buku cerita dan pelajaran yang menarik untuk dibaca.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-11', type: 'SURVEI', domain: 'Dukungan Rumah', stimulus: 'Perhatian orang tua terhadap aktivitas belajar di rumah.', question: 'Orang tua mengingatkan dan mendampingi saya saat belajar di rumah.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] },
+                { id: 'SLB-12', type: 'SURVEI', domain: 'Kesejahteraan Siswa', stimulus: 'Pengalaman belajar sehari-hari di sekolah ini.', question: 'Saya merasa senang dan bersemangat bersekolah di sekolah ini.', options: ['Sangat Tidak Setuju', 'Tidak Setuju', 'Setuju', 'Sangat Setuju'], weights: [1, 2, 3, 4] }
+            ]
+        };
+
+        function createStudent(data) {
+            return {
+                nisn: String(data.nisn || '').trim(),
+                nama: String(data.nama || '').trim(),
+                kelas: String(data.kelas || 'VI-A').trim(),
+                username: String(data.username || data.nisn || '').trim(),
+                password: String(data.password || '123').trim(),
+                status: data.status || 'Belum Login',
+                scores: { bindo: null, mtk: null, karakter: null, sulingjar: null, ...(data.scores || {}) },
+                answers: { bindo: {}, mtk: {}, karakter: {}, sulingjar: {}, ...(data.answers || {}) },
+                ragu: { bindo: {}, mtk: {}, karakter: {}, sulingjar: {}, ...(data.ragu || {}) },
+                completed: { bindo: false, mtk: false, karakter: false, sulingjar: false, ...(data.completed || {}) }
+            };
+        }
+
+        const DEFAULT_STUDENTS = [
+            createStudent({ nisn: '0134567801', nama: 'Ahmad Fauzan Pratama', kelas: 'VI-A', password: '123' }),
+            createStudent({ nisn: '0134567802', nama: 'Aisyah Putri Ramadhani', kelas: 'VI-A', password: '123' }),
+            createStudent({ nisn: '0134567803', nama: 'Bima Sakti Nugroho', kelas: 'VI-A', password: '123' }),
+            createStudent({ nisn: '0134567804', nama: 'Citra Kirana Dewi', kelas: 'VI-B', password: '123' }),
+            createStudent({ nisn: '0134567805', nama: 'Dimas Arya Saputra', kelas: 'VI-B', password: '123' })
+        ];
+
+        const DEFAULT_SETTINGS = {
+            token: 'TKA26A',
+            durationMinutes: 60,
+            surveyDurationMinutes: 20,
+            examActive: true,
+            schoolName: 'SD NEGERI NUSANTARA 01',
+            schoolAddress: 'Jl. Pendidikan No. 12, Mertoyudan, Kab. Magelang',
+            examRoomSession: 'Ruang 01 / Sesi 1',
+            examDate: 'Senin, 26 Oktober 2026',
+            headmasterName: 'Drs. H. Budi Santoso, M.Pd.',
+            showTokenOnCard: true
+        };
+
+        // =========================================================================
+        // 3. STATE APLIKASI & SINKRONISASI CLOUD (FIREBASE FIRESTORE + LOCALSTORAGE)
+        // =========================================================================
+        let BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
+        let timerRef = null;
+
+        let cloud = {
+            status: 'connecting', // 'local' | 'connecting' | 'online' | 'error'
+            errorMsg: '',
+            db: null,
+            unsubs: [],
+            isApplyingRemote: false
+        };
+
+        let state = {
+            view: 'login',        // 'login' | 'confirm' | 'exam' | 'result' | 'proktor'
+            loginTab: 'siswa',    // 'siswa' | 'proktor'
+            proktorTab: 'token',  // 'token' | 'peserta' | 'banksoal' | 'kartu'
+            bankTab: 'bindo',     // 'bindo' | 'mtk' | 'karakter' | 'sulingjar'
+            settings: { ...DEFAULT_SETTINGS },
+            students: [],
+            activeNisn: null,
+            exam: {
+                subject: 'bindo',
+                index: 0,
+                fontSize: 'md',
+                timeLeft: 3600,
+                showGrid: false
+            }
+        };
+
+        function getActiveFirebaseConfig() {
+            // Prioritas 1: config dari environment (preview)
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                try { return JSON.parse(__firebase_config); } catch (e) {}
+            }
+            // Prioritas 2: config yang ditempel user di Panel Proktor (untuk GitHub Pages)
+            try {
+                const raw = localStorage.getItem(FB_CONFIG_KEY);
+                if (raw) return JSON.parse(raw);
+            } catch (e) {}
+            return null;
+        }
+
+        function getCloudDocRef() {
+            if (!cloud.db || !window.FB_SDK) return null;
+            return window.FB_SDK.doc(cloud.db, 'artifacts', cloud.appId, 'public', 'data', 'tka_state', 'shared_v1');
+        }
+
+        async function pushToCloud() {
+            if (cloud.status !== 'online' || !cloud.user || cloud.isApplyingRemote) return;
+            const ref = getCloudDocRef();
+            if (!ref) return;
+            try {
+                await window.FB_SDK.setDoc(ref, {
+                    updatedAt: new Date().toISOString(),
+                    settingsJson: JSON.stringify(state.settings),
+                    studentsJson: JSON.stringify(state.students),
+                    bankSoalJson: JSON.stringify(BANK_SOAL)
+                });
+            } catch (err) {
+                console.warn('Gagal mengirim update ke Firebase:', err);
+            }
+        }
+
+        window.initCloudSync = async function() {
+            const cfg = getActiveFirebaseConfig();
+            if (!cfg || !cfg.apiKey || !cfg.projectId || !window.FB_SDK) {
+                cloud.status = 'local';
+                render();
+                return;
+            }
+            try {
+                cloud.status = 'connecting';
+                render();
+
+                const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, getFirestore, onSnapshot } = window.FB_SDK;
+                const app = initializeApp(cfg);
+                cloud.auth = getAuth(app);
+                cloud.db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(cloud.auth, __initial_auth_token);
+                    cloud.user = cred.user;
+                } else {
+                    const cred = await signInAnonymously(cloud.auth);
+                    cloud.user = cred.user;
+                }
+
+                if (!cloud.user) return;
+
+                if (typeof cloud.unsubDoc === 'function') cloud.unsubDoc();
+
+                const ref = getCloudDocRef();
+                cloud.unsubDoc = onSnapshot(ref, (snap) => {
+                    cloud.status = 'online';
+                    cloud.errorMsg = '';
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        cloud.isApplyingRemote = true;
+                        try {
+                            if (data.settingsJson) state.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(data.settingsJson) };
+                            if (data.studentsJson) {
+                                const parsedStudents = JSON.parse(data.studentsJson);
+                                if (Array.isArray(parsedStudents) && parsedStudents.length > 0) {
+                                    state.students = parsedStudents.map(s => createStudent(s));
+                                }
+                            }
+                            if (data.bankSoalJson) {
+                                const parsedBank = JSON.parse(data.bankSoalJson);
+                                if (parsedBank && typeof parsedBank === 'object') {
+                                    BANK_SOAL = parsedBank;
+                                }
+                            }
+                            saveLocalOnly();
+                        } catch (e) {
+                            console.warn('Error parsing cloud snapshot:', e);
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        // Jangan mengganggu siswa yang sedang mengetik/memilih jika di layar exam, cukup update status badge bila perlu
+                        if (state.view !== 'exam') render();
+                    } else {
+                        // Dokumen belum ada di Firestore -> unggah state awal
+                        pushToCloud();
+                        render();
+                    }
+                }, (err) => {
+                    console.error('Firestore onSnapshot error:', err);
+                    cloud.status = 'error';
+                    cloud.errorMsg = err.message || 'Gagal sinkronisasi';
+                    render();
+                });
+            } catch (err) {
+                console.error('Inisialisasi Firebase gagal:', err);
+                cloud.status = 'error';
+                cloud.errorMsg = err.message || 'Konfigurasi Firebase tidak valid';
+                render();
+            }
+        };
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) {
+                    state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+                    BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
+                    saveLocalOnly();
+                    return;
+                }
+                const parsed = JSON.parse(raw);
+                state.settings = { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) };
+                state.students = (Array.isArray(parsed.students) && parsed.students.length > 0)
+                    ? parsed.students.map(s => createStudent(s))
+                    : JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+                if (parsed.bankSoal && typeof parsed.bankSoal === 'object') {
+                    BANK_SOAL = {
+                        bindo: Array.isArray(parsed.bankSoal.bindo) && parsed.bankSoal.bindo.length ? parsed.bankSoal.bindo : JSON.parse(JSON.stringify(DEFAULT_BANK.bindo)),
+                        mtk: Array.isArray(parsed.bankSoal.mtk) && parsed.bankSoal.mtk.length ? parsed.bankSoal.mtk : JSON.parse(JSON.stringify(DEFAULT_BANK.mtk)),
+                        karakter: Array.isArray(parsed.bankSoal.karakter) && parsed.bankSoal.karakter.length ? parsed.bankSoal.karakter : JSON.parse(JSON.stringify(DEFAULT_BANK.karakter)),
+                        sulingjar: Array.isArray(parsed.bankSoal.sulingjar) && parsed.bankSoal.sulingjar.length ? parsed.bankSoal.sulingjar : JSON.parse(JSON.stringify(DEFAULT_BANK.sulingjar))
+                    };
+                }
+            } catch (err) {
+                state.settings = { ...DEFAULT_SETTINGS };
+                state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+                BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
+                saveLocalOnly();
+            }
+        }
+
+        function saveLocalOnly() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    settings: state.settings,
+                    students: state.students,
+                    bankSoal: BANK_SOAL
+                }));
+            } catch (err) {
+                console.warn('Gagal simpan localStorage:', err);
+            }
+        }
+
+        function saveState() {
+            saveLocalOnly();
+            pushToCloud();
+        }
+
+        function getSyncBadgeHtml() {
+            if (cloud.status === 'online') {
+                return '<span class="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-100 border border-emerald-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Online / Tersinkron</span>';
+            }
+            if (cloud.status === 'connecting') {
+                return '<span class="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-100 border border-amber-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>Menghubungkan...</span>';
+            }
+            if (cloud.status === 'error') {
+                return '<span class="inline-flex items-center gap-1.5 bg-rose-500/20 text-rose-100 border border-rose-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Error Cloud</span>';
+            }
+            return '<span class="inline-flex items-center gap-1.5 bg-white/10 text-sky-100 border border-white/20 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Mode Lokal</span>';
+        }
+
+        // Modal Pengaturan Firebase untuk GitHub Pages
+        function openFirebaseModal() {
+            let currentJson = '';
+            try { currentJson = localStorage.getItem(FB_CONFIG_KEY) || ''; } catch (e) {}
+            if (!currentJson) {
+                currentJson = JSON.stringify({
+                    apiKey: "PASTE_API_KEY",
+                    authDomain: "nama-project.firebaseapp.com",
+                    projectId: "nama-project",
+                    storageBucket: "nama-project.appspot.com",
+                    messagingSenderId: "1234567890",
+                    appId: "1:1234567890:web:abcdef"
+                }, null, 2);
+            }
+            openModal(`
+                <div class="p-5 overflow-y-auto">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="font-bold text-slate-800 text-base">Pengaturan Firebase (GitHub Pages)</h3>
+                        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-xl leading-none">&times;</button>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-3 leading-relaxed">
+                        Tempel <b>firebaseConfig</b> dalam format JSON dari Firebase Console agar data proktor & siswa di GitHub Pages tersinkronisasi real-time. Pastikan <b>Firestore Database</b> dan <b>Anonymous Sign-In</b> sudah diaktifkan.
+                    </p>
+                    <textarea id="fb-config-input" rows="8" class="w-full font-mono text-[11px] p-3 rounded-xl border border-slate-300 bg-slate-50 focus:ring-2 focus:ring-navy-600 outline-none">${escapeHtml(currentJson)}</textarea>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
+                        <button type="button" onclick="clearFirebaseConfig()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">Putuskan / Mode Lokal</button>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">Tutup</button>
+                            <button type="button" onclick="saveFirebaseConfig()" class="px-4 py-2 rounded-xl bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold">Simpan & Hubungkan</button>
+                        </div>
+                    </div>
+                </div>
+            `, 'max-w-lg');
+        }
+
+        function saveFirebaseConfig() {
+            const raw = (document.getElementById('fb-config-input')?.value || '').trim();
+            try {
+                const parsed = JSON.parse(raw);
+                if (!parsed.apiKey || !parsed.projectId) {
+                    return showToast('JSON wajib memiliki apiKey dan projectId.', 'error');
+                }
+                localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(parsed, null, 2));
+                closeModal();
+                showToast('Konfigurasi Firebase disimpan. Menghubungkan...', 'info');
+                window.initCloudSync();
+            } catch (err) {
+                showToast('Format JSON tidak valid! Periksa tanda kutip & koma.', 'error');
+            }
+        }
+
+        function clearFirebaseConfig() {
+            localStorage.removeItem(FB_CONFIG_KEY);
+            if (typeof cloud.unsubDoc === 'function') cloud.unsubDoc();
+            cloud.status = 'local';
+            cloud.db = null;
+            cloud.user = null;
+            closeModal();
+            showToast('Kembali ke Mode Lokal.', 'info');
+            render();
+        }
+
+        // =========================================================================
+        // 4. LOGIKA PENILAIAN & TIMER
+        // =========================================================================
+        function getActiveStudent() {
+            return state.students.find(s => s.nisn === state.activeNisn) || null;
+        }
+
+        function getNextSubtest(student) {
+            for (const key of SUBTEST_ORDER) {
+                if (!student.completed[key]) return key;
+            }
+            return null;
+        }
+
+        function isAnswered(q, ans) {
+            if (ans === undefined || ans === null) return false;
+            if (q.type === 'PG' || q.type === 'SURVEI') return typeof ans === 'number';
+            if (q.type === 'PGK') return Array.isArray(ans) && ans.length > 0;
+            if (q.type === 'BS') return Array.isArray(ans) && q.statements.every((_, i) => ans[i] === 0 || ans[i] === 1);
+            return false;
+        }
+
+        function isCorrect(q, ans) {
+            if (!isAnswered(q, ans)) return false;
+            if (q.type === 'PG') return ans === q.answer;
+            if (q.type === 'PGK') {
+                const a = [...ans].sort().join(',');
+                const k = [...(q.answer || [])].sort().join(',');
+                return a === k;
+            }
+            if (q.type === 'BS') {
+                return q.statements.every((st, i) => ans[i] === st.correct);
+            }
+            return false;
+        }
+
+        function calculateScore(student, sub) {
+            const list = BANK_SOAL[sub] || [];
+            if (!list.length) return 0;
+            const ansMap = student.answers[sub] || {};
+            if (SUBTEST_INFO[sub].isSurvey) {
+                let sum = 0;
+                let maxSum = 0;
+                list.forEach(q => {
+                    const w = Array.isArray(q.weights) ? q.weights : [1, 2, 3, 4];
+                    maxSum += Math.max(...w);
+                    const c = ansMap[q.id];
+                    if (typeof c === 'number' && w[c] !== undefined) sum += w[c];
+                });
+                return maxSum > 0 ? Math.round((sum / maxSum) * 1000) / 10 : 0;
+            }
+            let benar = 0;
+            list.forEach(q => { if (isCorrect(q, ansMap[q.id])) benar++; });
+            return Math.round((benar / list.length) * 1000) / 10;
+        }
+
+        function startTimer(sub) {
+            stopTimer();
+            const mins = SUBTEST_INFO[sub].isSurvey ? state.settings.surveyDurationMinutes : state.settings.durationMinutes;
+            state.exam.timeLeft = Math.max(1, parseInt(mins, 10) || 30) * 60;
+            timerRef = setInterval(() => {
+                if (state.view !== 'exam') { stopTimer(); return; }
+                state.exam.timeLeft--;
+                const el = document.getElementById('timer-display');
+                if (el) {
+                    el.textContent = formatTimer(state.exam.timeLeft);
+                    if (state.exam.timeLeft <= 300) el.classList.add('text-rose-300', 'animate-pulse');
+                }
+                if (state.exam.timeLeft <= 0) {
+                    stopTimer();
+                    showToast('Waktu subtes habis! Jawaban otomatis disimpan.', 'warning');
+                    finishCurrentSubtest();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerRef) {
+                clearInterval(timerRef);
+                timerRef = null;
+            }
+        }
+
+        // =========================================================================
+        // 5. KOMPONEN KARTU PESERTA UJIAN (PREVIEW & PRINT)
+        // =========================================================================
+        function buildExamCardHtml(student) {
+            const tokenText = state.settings.showTokenOnCard ? escapeHtml(state.settings.token) : '________';
+            return `
+                <div class="exam-card-wrapper bg-white border-2 border-dashed border-slate-400 rounded-lg p-3 text-slate-800">
+                    <div class="border border-navy-900 rounded-md overflow-hidden">
+                        <div class="bg-navy-900 text-white px-3 py-2 flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded bg-white text-navy-900 flex items-center justify-center font-extrabold text-[11px] shrink-0">TKA</div>
+                            <div class="min-w-0 leading-tight">
+                                <div class="text-[11px] font-extrabold tracking-wide uppercase">KARTU PESERTA UJIAN</div>
+                                <div class="text-[9px] text-sky-200 font-semibold truncate">Aplikasi Simulasi TKA SD 2026/2027</div>
+                                <div class="text-[9px] text-white/90 truncate">${escapeHtml(state.settings.schoolName)}</div>
+                            </div>
+                        </div>
+                        <div class="p-2.5 text-[10px] space-y-2 bg-white">
+                            <div class="flex gap-2.5">
+                                <div class="flex-1 space-y-1">
+                                    <div class="grid grid-cols-[72px_1fr] gap-1"><span class="text-slate-500">NISN</span><span class="font-mono font-bold">: ${escapeHtml(student.nisn)}</span></div>
+                                    <div class="grid grid-cols-[72px_1fr] gap-1"><span class="text-slate-500">Nama</span><span class="font-bold uppercase">: ${escapeHtml(student.nama)}</span></div>
+                                    <div class="grid grid-cols-[72px_1fr] gap-1"><span class="text-slate-500">Kelas</span><span class="font-semibold">: ${escapeHtml(student.kelas)}</span></div>
+                                    <div class="grid grid-cols-[72px_1fr] gap-1"><span class="text-slate-500">Ruang / Sesi</span><span class="font-semibold">: ${escapeHtml(state.settings.examRoomSession)}</span></div>
+                                    <div class="grid grid-cols-[72px_1fr] gap-1"><span class="text-slate-500">Tanggal</span><span class="font-semibold">: ${escapeHtml(state.settings.examDate)}</span></div>
+                                </div>
+                                <div class="w-[52px] h-[68px] border border-dashed border-slate-400 rounded bg-slate-50 flex flex-col items-center justify-center text-[8px] text-slate-400 shrink-0">
+                                    <span>Pas Foto</span><span class="font-bold">3 x 4</span>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-3 gap-1 bg-sky-50 border border-sky-200 rounded p-1.5 text-center">
+                                <div><div class="text-[8px] text-slate-500 uppercase font-semibold">Username</div><div class="font-mono font-bold text-navy-900">${escapeHtml(student.username || student.nisn)}</div></div>
+                                <div class="border-x border-sky-200"><div class="text-[8px] text-slate-500 uppercase font-semibold">Password</div><div class="font-mono font-bold text-navy-900">${escapeHtml(student.password)}</div></div>
+                                <div><div class="text-[8px] text-slate-500 uppercase font-semibold">Token</div><div class="font-mono font-extrabold text-amber-800">${tokenText}</div></div>
+                            </div>
+                            <div class="flex items-end justify-between pt-1 border-t border-slate-200 text-[8.5px]">
+                                <div class="text-slate-500 max-w-[58%] leading-snug">
+                                    <div class="font-semibold text-slate-700 truncate">${escapeHtml(state.settings.schoolAddress)}</div>
+                                    <div>Simpan kartu ini untuk login ujian.</div>
+                                </div>
+                                <div class="text-center leading-tight">
+                                    <div class="text-slate-500 mb-5">Kepala Sekolah / Proktor</div>
+                                    <div class="font-bold text-slate-800 border-t border-slate-400 pt-0.5">${escapeHtml(state.settings.headmasterName)}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function triggerPrintCards(list) {
+            if (!list || !list.length) return showToast('Tidak ada data peserta untuk dicetak.', 'warning');
+            const area = document.getElementById('print-cards-area');
+            area.innerHTML = '<div class="print-grid">' + list.map(s => buildExamCardHtml(s)).join('') + '</div>';
+            area.classList.remove('hidden');
+            setTimeout(() => {
+                window.print();
+                area.classList.add('hidden');
+            }, 150);
+        }
+
+        function printAllCards() { triggerPrintCards(state.students); }
+        function printSingleCard(nisn) {
+            const s = state.students.find(x => x.nisn === nisn);
+            if (!s) return showToast('Peserta tidak ditemukan.', 'error');
+            triggerPrintCards([s]);
+        }
+
+        function previewSingleCard(nisn) {
+            const s = state.students.find(x => x.nisn === nisn);
+            if (!s) return showToast('Peserta tidak ditemukan.', 'error');
+            openModal(`
+                <div class="p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-slate-800">Preview Kartu Peserta Ujian</h3>
+                        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">&times;</button>
+                    </div>
+                    <div class="mb-4">${buildExamCardHtml(s)}</div>
+                    <div class="flex justify-end gap-2">
+                        <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-xs font-bold">Tutup</button>
+                        <button onclick="printSingleCard('${escapeHtml(s.nisn)}')" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold">Cetak Kartu</button>
+                    </div>
+                </div>
+            `, 'max-w-lg');
+        }
+
+        function openQuickCardLookup() {
+            openModal(`
+                <div class="p-5">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="font-bold text-slate-800">Cari & Cetak Kartu Peserta</h3>
+                        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">&times;</button>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-3">Ketik nama lengkap atau NISN untuk melihat dan mencetak kartu ujian.</p>
+                    <input type="text" id="lookup-input" oninput="renderLookupResults()" placeholder="Cari nama atau NISN..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm mb-3 outline-none focus:ring-2 focus:ring-navy-600">
+                    <div id="lookup-results" class="max-h-64 overflow-y-auto divide-y divide-slate-200 border border-slate-200 rounded-xl"></div>
+                </div>
+            `, 'max-w-md');
+            renderLookupResults();
+        }
+
+        function renderLookupResults() {
+            const box = document.getElementById('lookup-results');
+            if (!box) return;
+            const q = (document.getElementById('lookup-input')?.value || '').trim().toLowerCase();
+            const list = state.students.filter(s => s.nama.toLowerCase().includes(q) || s.nisn.toLowerCase().includes(q));
+            if (!list.length) {
+                box.innerHTML = '<div class="p-4 text-center text-xs text-slate-500">Data peserta tidak ditemukan.</div>';
+                return;
+            }
+            box.innerHTML = list.map(s => `
+                <div class="p-3 flex items-center justify-between gap-2 hover:bg-slate-50">
+                    <div class="min-w-0">
+                        <div class="font-bold text-sm text-slate-800 truncate">${escapeHtml(s.nama)}</div>
+                        <div class="text-xs text-slate-500 font-mono">NISN: ${escapeHtml(s.nisn)} &bull; ${escapeHtml(s.kelas)}</div>
+                    </div>
+                    <button onclick="previewSingleCard('${escapeHtml(s.nisn)}')" class="bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg shrink-0">Lihat</button>
+                </div>
+            `).join('');
+        }
+
+        // =========================================================================
+        // 6. RENDER VIEW UTAMA
+        // =========================================================================
+        function render() {
+            const app = document.getElementById('app');
+            if (!app) return;
+            if (state.view === 'login') app.innerHTML = viewLogin();
+            else if (state.view === 'confirm') app.innerHTML = viewConfirm();
+            else if (state.view === 'exam') app.innerHTML = viewExam();
+            else if (state.view === 'result') app.innerHTML = viewResult();
+            else if (state.view === 'proktor') app.innerHTML = viewProktor();
+        }
+
+        function viewLogin() {
+            const isSiswa = state.loginTab === 'siswa';
+            const demo = state.students[0] || { nisn: '0134567801', password: '123' };
+            return `
+                <header class="bg-navy-900 text-white shadow-md">
+                    <div class="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-lg bg-white text-navy-900 flex items-center justify-center font-extrabold text-sm shadow shrink-0">TKA</div>
+                            <div>
+                                <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Pusmendik &bull; Simulasi Asesmen</div>
+                                <h1 class="text-base sm:text-lg font-bold leading-tight">Aplikasi Simulasi TKA SD 2026/2027</h1>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            ${getSyncBadgeHtml()}
+                        </div>
+                    </div>
+                </header>
+
+                <main class="flex-1 flex items-center justify-center p-4 bg-gradient-to-b from-slate-100 to-sky-50">
+                    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+                        <div class="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
+                            <button onclick="switchLoginTab('siswa')" class="py-3.5 text-sm font-bold transition ${isSiswa ? 'bg-white text-navy-600 border-b-2 border-navy-600' : 'text-slate-500 hover:text-slate-700'}">Login Peserta</button>
+                            <button onclick="switchLoginTab('proktor')" class="py-3.5 text-sm font-bold transition ${!isSiswa ? 'bg-white text-navy-900 border-b-2 border-navy-900' : 'text-slate-500 hover:text-slate-700'}">Login Proktor</button>
+                        </div>
+
+                        <div class="p-6 sm:p-8">
+                            ${isSiswa ? `
+                                <h2 class="text-xl font-bold text-slate-800">Masuk Peserta Ujian</h2>
+                                <p class="text-sm text-slate-500 mt-1 mb-5">Gunakan Username/NISN, Password, dan Token Aktif.</p>
+
+                                <form onsubmit="handleStudentLogin(event)" class="space-y-4">
+                                    <div>
+                                        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Username / NISN</label>
+                                        <input type="text" id="login-nisn" required placeholder="Contoh: 0134567801" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-600 outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Password</label>
+                                        <input type="password" id="login-pass" required placeholder="Masukkan password" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-600 outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Token Aktif</label>
+                                        <input type="text" id="login-token" required maxlength="6" placeholder="TOKEN" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm font-mono font-bold tracking-widest uppercase focus:ring-2 focus:ring-navy-600 outline-none">
+                                    </div>
+                                    <button type="submit" class="w-full bg-navy-600 hover:bg-navy-700 text-white font-bold py-3.5 rounded-xl shadow transition">LOGIN PESERTA</button>
+                                </form>
+
+                                <div class="mt-4 p-3 bg-sky-50 border border-sky-200 rounded-xl text-xs text-slate-600">
+                                    <div class="flex items-center justify-between font-semibold text-navy-900 mb-1">
+                                        <span>Uji Coba Cepat:</span>
+                                        <button type="button" onclick="fillDemoStudent()" class="text-navy-600 underline font-bold">Isi Otomatis</button>
+                                    </div>
+                                    <div>NISN: <code class="bg-white px-1 rounded border">${escapeHtml(demo.nisn)}</code> | Pass: <code class="bg-white px-1 rounded border">${escapeHtml(demo.password)}</code> | Token: <code class="bg-amber-100 text-amber-900 font-bold px-1 rounded border border-amber-300">${escapeHtml(state.settings.token)}</code></div>
+                                </div>
+
+                                <div class="mt-4 text-center">
+                                    <button type="button" onclick="openQuickCardLookup()" class="text-xs font-bold text-navy-900 hover:text-navy-600 underline underline-offset-2">Lihat & Cetak Kartu Peserta Ujian</button>
+                                </div>
+                            ` : `
+                                <h2 class="text-xl font-bold text-slate-800">Panel Kontrol Proktor</h2>
+                                <p class="text-sm text-slate-500 mt-1 mb-5">Kelola token, data peserta, bank soal, sinkronisasi Firebase, dan cetak kartu.</p>
+
+                                <form onsubmit="handleProktorLogin(event)" class="space-y-4">
+                                    <div>
+                                        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Username Proktor</label>
+                                        <input type="text" id="proktor-user" required placeholder="proktor" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-900 outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Password Proktor</label>
+                                        <input type="password" id="proktor-pass" required placeholder="12345" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-900 outline-none">
+                                    </div>
+                                    <button type="submit" class="w-full bg-navy-900 hover:bg-navy-800 text-white font-bold py-3.5 rounded-xl shadow transition">MASUK PROKTOR</button>
+                                </form>
+
+                                <div class="mt-4 p-3 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-600 flex items-center justify-between">
+                                    <span>Default: <b>proktor</b> / <b>12345</b></span>
+                                    <button type="button" onclick="fillDemoProktor()" class="text-navy-900 underline font-bold">Isi Otomatis</button>
+                                </div>
+                            `}
+                        </div>
+                    </div>
+                </main>
+
+                <footer class="bg-white border-t border-slate-200 py-3 text-center text-xs text-slate-500">
+                    Aplikasi Simulasi TKA SD 2026/2027 &bull; ${escapeHtml(state.settings.schoolName)}
+                </footer>
+            `;
+        }
+
+        function viewConfirm() {
+            const s = getActiveStudent();
+            if (!s) { state.view = 'login'; return viewLogin(); }
+            const nextSub = getNextSubtest(s);
+            return `
+                <header class="bg-navy-900 text-white px-4 py-3.5 shadow">
+                    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-white text-navy-900 flex items-center justify-center font-extrabold text-sm">TKA</div>
+                            <span class="font-bold text-sm sm:text-base">Konfirmasi Peserta & Tahapan Ujian</span>
+                        </div>
+                        <button onclick="logout()" class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg font-bold">Keluar</button>
+                    </div>
+                </header>
+
+                <main class="flex-1 flex items-center justify-center p-4">
+                    <div class="max-w-3xl w-full bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden">
+                        <div class="bg-navy-600 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-lg font-bold">${escapeHtml(s.nama)} (${escapeHtml(s.nisn)})</h2>
+                                <p class="text-xs text-sky-100">Kelas ${escapeHtml(s.kelas)} &bull; ${escapeHtml(state.settings.schoolName)} &bull; Token: <b>${escapeHtml(state.settings.token)}</b></p>
+                            </div>
+                            ${getSyncBadgeHtml()}
+                        </div>
+                        <div class="p-6 space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                ${SUBTEST_ORDER.map((k, idx) => {
+                                    const info = SUBTEST_INFO[k];
+                                    const done = s.completed[k];
+                                    const isNext = nextSub === k;
+                                    const cnt = (BANK_SOAL[k] || []).length;
+                                    const dur = info.isSurvey ? state.settings.surveyDurationMinutes : state.settings.durationMinutes;
+                                    let cls = 'border-slate-200 bg-slate-50';
+                                    if (done) cls = 'border-emerald-300 bg-emerald-50';
+                                    else if (isNext) cls = 'border-navy-600 bg-sky-50 ring-2 ring-navy-600/20';
+                                    return `
+                                        <div class="border-2 ${cls} rounded-xl p-4 flex flex-col justify-between">
+                                            <div>
+                                                <div class="flex items-center justify-between text-[11px] font-bold mb-1">
+                                                    <span class="text-navy-600 uppercase">Tahap ${idx + 1}</span>
+                                                    ${done ? '<span class="bg-emerald-600 text-white px-2 py-0.5 rounded-full">Selesai</span>' : (isNext ? '<span class="bg-amber-400 text-slate-900 px-2 py-0.5 rounded-full">Siap</span>' : '<span class="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">Menunggu</span>')}
+                                                </div>
+                                                <div class="font-bold text-slate-800">${escapeHtml(info.title)}</div>
+                                                <div class="text-xs text-slate-500 mt-0.5">${cnt} butir &bull; ${dur} menit</div>
+                                            </div>
+                                            <div class="mt-3 pt-2 border-t border-slate-200/70">
+                                                ${done ? `<div class="text-xs font-bold text-emerald-700">${info.isSurvey ? 'Survei Terkirim' : 'Nilai: ' + s.scores[k]}</div>`
+                                                : (isNext ? `<button onclick="startSubtest('${k}')" class="w-full bg-navy-600 hover:bg-navy-700 text-white font-bold py-2.5 rounded-lg text-xs">Mulai ${escapeHtml(info.title)}</button>`
+                                                : `<div class="text-xs text-slate-400">Selesaikan tahap sebelumnya</div>`)}
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                            ${!nextSub ? `
+                                <div class="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between flex-wrap gap-3">
+                                    <div class="text-sm font-bold text-emerald-800">Seluruh 4 Tahap Ujian & Survei Telah Selesai!</div>
+                                    <button onclick="state.view='result'; render();" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm">Lihat Rapor Hasil</button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+
+        function viewExam() {
+            const s = getActiveStudent();
+            if (!s) { state.view = 'login'; return viewLogin(); }
+            const sub = state.exam.subject;
+            const info = SUBTEST_INFO[sub];
+            const list = BANK_SOAL[sub] || [];
+            if (!list.length) {
+                state.view = 'confirm';
+                return viewConfirm();
+            }
+            const idx = Math.min(state.exam.index, list.length - 1);
+            const q = list[idx];
+            const uAns = s.answers[sub][q.id];
+            const ragu = !!s.ragu[sub][q.id];
+            let answeredCount = 0;
+            list.forEach(item => { if (isAnswered(item, s.answers[sub][item.id])) answeredCount++; });
+
+            let typeText = 'Pilihan Ganda';
+            if (q.type === 'PGK') typeText = 'Pilihan Ganda Kompleks';
+            else if (q.type === 'BS') typeText = (q.labels ? q.labels.join(' / ') : 'Benar / Salah');
+            else if (q.type === 'SURVEI') typeText = 'Skala Likert';
+
+            return `
+                <header class="bg-navy-900 text-white shadow sticky top-0 z-30">
+                    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-white text-navy-900 flex items-center justify-center font-extrabold text-sm">TKA</div>
+                            <div>
+                                <div class="text-[11px] text-sky-300 font-semibold uppercase">${escapeHtml(info.fullTitle)}</div>
+                                <div class="text-xs sm:text-sm font-bold">${escapeHtml(s.nama)} (${escapeHtml(s.nisn)})</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <div class="bg-slate-900/70 px-3 py-1.5 rounded-lg border border-white/15 flex items-center gap-2">
+                                <span class="text-[11px] text-slate-300 hidden sm:inline">Sisa Waktu:</span>
+                                <span id="timer-display" class="font-mono font-bold text-amber-300">${formatTimer(state.exam.timeLeft)}</span>
+                            </div>
+                            <button onclick="toggleGrid()" class="bg-navy-600 hover:bg-navy-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                Daftar Soal (${answeredCount}/${list.length})
+                            </button>
+                        </div>
+                    </div>
+                </header>
+
+                <div class="bg-white border-b border-slate-200 px-3 sm:px-6 py-2">
+                    <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="bg-navy-900 text-white text-xs font-bold px-3 py-1 rounded-md">NO. ${idx + 1}</span>
+                            <span class="bg-sky-50 text-navy-700 border border-sky-200 text-xs font-semibold px-2.5 py-1 rounded-md">${escapeHtml(typeText)}</span>
+                            <span class="hidden sm:inline bg-slate-100 text-slate-600 text-xs px-2.5 py-1 rounded-md">${escapeHtml(q.domain || '')}</span>
+                        </div>
+                        <div class="flex items-center gap-1 text-xs">
+                            <span class="text-slate-500 mr-1">Huruf:</span>
+                            <button onclick="setFontSize('sm')" class="w-8 h-8 rounded border font-bold ${state.exam.fontSize === 'sm' ? 'bg-navy-900 text-white' : 'bg-white'}">A-</button>
+                            <button onclick="setFontSize('md')" class="w-8 h-8 rounded border font-bold ${state.exam.fontSize === 'md' ? 'bg-navy-900 text-white' : 'bg-white'}">A</button>
+                            <button onclick="setFontSize('lg')" class="w-8 h-8 rounded border font-bold ${state.exam.fontSize === 'lg' ? 'bg-navy-900 text-white' : 'bg-white'}">A+</button>
+                        </div>
+                    </div>
+                </div>
+
+                <main class="flex-1 max-w-5xl w-full mx-auto p-3 sm:p-6">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8 exam-font-${state.exam.fontSize}">
+                        ${q.stimulus ? `
+                            <div class="bg-slate-50 border-l-4 border-navy-600 p-4 rounded-r-xl mb-5 text-slate-800">
+                                ${escapeHtml(q.stimulus)}
+                            </div>
+                        ` : ''}
+                        <div class="font-semibold text-slate-900 mb-5">${escapeHtml(q.question)}</div>
+                        <div class="space-y-3">${renderInputs(q, uAns)}</div>
+                    </div>
+                </main>
+
+                <footer class="bg-white border-t border-slate-200 px-3 sm:px-6 py-3 sticky bottom-0 z-20">
+                    <div class="max-w-5xl mx-auto flex items-center justify-between gap-2">
+                        <button onclick="goQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''} class="px-4 py-3 rounded-xl font-bold text-xs sm:text-sm ${idx === 0 ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-slate-200 hover:bg-slate-300 text-slate-800'}">&larr; Sebelumnya</button>
+                        <label class="cursor-pointer select-none px-4 py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 ${ragu ? 'bg-amber-400 text-slate-900' : 'bg-amber-50 border border-amber-300 text-amber-800'}">
+                            <input type="checkbox" onchange="toggleRagu()" ${ragu ? 'checked' : ''} class="w-4 h-4 accent-amber-600">
+                            <span>Ragu-ragu</span>
+                        </label>
+                        ${idx < list.length - 1
+                            ? `<button onclick="goQuestion(${idx + 1})" class="bg-navy-600 hover:bg-navy-700 text-white px-5 py-3 rounded-xl font-bold text-xs sm:text-sm">Berikutnya &rarr;</button>`
+                            : `<button onclick="confirmFinishSubtest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-xl font-bold text-xs sm:text-sm">Selesai &#10003;</button>`
+                        }
+                    </div>
+                </footer>
+
+                ${state.exam.showGrid ? `
+                    <div class="fixed inset-0 bg-slate-900/60 z-40 flex items-center justify-center p-4" onclick="toggleGrid()">
+                        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden" onclick="event.stopPropagation()">
+                            <div class="bg-navy-900 text-white px-5 py-3 flex items-center justify-between">
+                                <span class="font-bold">Daftar Soal &mdash; ${escapeHtml(info.title)}</span>
+                                <button onclick="toggleGrid()" class="font-bold text-lg">&times;</button>
+                            </div>
+                            <div class="p-5">
+                                <div class="flex flex-wrap gap-3 text-xs mb-4 pb-3 border-b">
+                                    <span class="flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-navy-900 inline-block"></span>Sudah Dijawab</span>
+                                    <span class="flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-amber-400 inline-block"></span>Ragu-ragu</span>
+                                    <span class="flex items-center gap-1.5"><span class="w-4 h-4 rounded border-2 border-slate-300 bg-white inline-block"></span>Belum</span>
+                                </div>
+                                <div class="grid grid-cols-5 sm:grid-cols-6 gap-2 max-h-64 overflow-y-auto p-1">
+                                    ${list.map((it, i) => {
+                                        const ansOk = isAnswered(it, s.answers[sub][it.id]);
+                                        const isR = !!s.ragu[sub][it.id];
+                                        let cls = 'bg-white text-slate-700 border-2 border-slate-300';
+                                        if (isR) cls = 'bg-amber-400 text-slate-900 border-2 border-amber-500';
+                                        else if (ansOk) cls = 'bg-navy-900 text-white border-2 border-navy-900';
+                                        if (i === idx) cls += ' ring-2 ring-navy-600 ring-offset-1';
+                                        return `<button onclick="jumpQuestion(${i})" class="h-10 rounded-lg font-bold text-sm ${cls}">${i + 1}</button>`;
+                                    }).join('')}
+                                </div>
+                                <div class="mt-4 pt-3 border-t flex justify-between">
+                                    <button onclick="toggleGrid(); confirmFinishSubtest();" class="bg-emerald-600 text-white text-xs font-bold px-4 py-2 rounded-lg">Selesai & Kumpulkan</button>
+                                    <button onclick="toggleGrid()" class="bg-slate-200 text-slate-800 text-xs font-bold px-4 py-2 rounded-lg">Tutup</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                ` : ''}
+            `;
+        }
+
+        function renderInputs(q, uAns) {
+            const letters = ['A', 'B', 'C', 'D', 'E'];
+            if (q.type === 'PG' || q.type === 'SURVEI') {
+                return (q.options || []).map((opt, i) => {
+                    const checked = uAns === i;
+                    return `
+                        <label onclick="choosePG(${i})" class="flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition ${checked ? 'border-navy-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}">
+                            <input type="radio" name="opt_${q.id}" ${checked ? 'checked' : ''} class="anbk-radio mt-0.5 pointer-events-none">
+                            ${q.type === 'PG' ? `<span class="font-bold text-navy-900 w-5">${letters[i]}.</span>` : ''}
+                            <span class="flex-1 font-medium text-slate-800">${escapeHtml(opt)}</span>
+                        </label>
+                    `;
+                }).join('');
+            }
+            if (q.type === 'PGK') {
+                const arr = Array.isArray(uAns) ? uAns : [];
+                return (q.options || []).map((opt, i) => {
+                    const checked = arr.includes(i);
+                    return `
+                        <label onclick="choosePGK(event, ${i})" class="flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition ${checked ? 'border-navy-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}">
+                            <input type="checkbox" ${checked ? 'checked' : ''} class="anbk-checkbox mt-0.5 pointer-events-none">
+                            <span class="flex-1 text-slate-800">${escapeHtml(opt)}</span>
+                        </label>
+                    `;
+                }).join('');
+            }
+            if (q.type === 'BS') {
+                const arr = Array.isArray(uAns) ? uAns : [];
+                const l0 = (q.labels && q.labels[0]) || 'Benar';
+                const l1 = (q.labels && q.labels[1]) || 'Salah';
+                return `
+                    <div class="overflow-x-auto border border-slate-300 rounded-xl">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-navy-900 text-white">
+                                    <th class="p-3">Pernyataan</th>
+                                    <th class="p-3 text-center w-24 sm:w-28 border-l border-white/20">${escapeHtml(l0)}</th>
+                                    <th class="p-3 text-center w-24 sm:w-28 border-l border-white/20">${escapeHtml(l1)}</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                ${(q.statements || []).map((st, rIdx) => `
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="p-3 text-slate-800">${escapeHtml(st.text)}</td>
+                                        <td onclick="chooseBS(${rIdx}, 0)" class="p-3 text-center border-l cursor-pointer"><input type="radio" name="bs_${q.id}_${rIdx}" ${arr[rIdx] === 0 ? 'checked' : ''} class="anbk-radio pointer-events-none"></td>
+                                        <td onclick="chooseBS(${rIdx}, 1)" class="p-3 text-center border-l cursor-pointer"><input type="radio" name="bs_${q.id}_${rIdx}" ${arr[rIdx] === 1 ? 'checked' : ''} class="anbk-radio pointer-events-none"></td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+            return '';
+        }
+
+        function viewResult() {
+            const s = getActiveStudent();
+            if (!s) { state.view = 'login'; return viewLogin(); }
+            const bi = s.scores.bindo !== null ? s.scores.bindo : '-';
+            const mtk = s.scores.mtk !== null ? s.scores.mtk : '-';
+            const avg = (s.scores.bindo !== null && s.scores.mtk !== null) ? ((s.scores.bindo + s.scores.mtk) / 2).toFixed(1) : '-';
+            return `
+                <header class="bg-navy-900 text-white px-4 py-3.5 shadow">
+                    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+                        <div class="font-bold text-sm sm:text-base">Rapor Hasil Simulasi TKA SD 2026/2027</div>
+                        <button onclick="logout()" class="bg-white/15 hover:bg-white/25 text-xs font-bold px-3.5 py-2 rounded-lg">Keluar</button>
+                    </div>
+                </header>
+                <main class="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-5">
+                    <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-xl font-bold text-navy-900">${escapeHtml(s.nama)}</h2>
+                                <p class="text-sm text-slate-500">NISN: ${escapeHtml(s.nisn)} &bull; Kelas ${escapeHtml(s.kelas)} &bull; ${escapeHtml(state.settings.schoolName)}</p>
+                            </div>
+                            ${getSyncBadgeHtml()}
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
+                            <div class="p-4 rounded-xl bg-sky-50 border border-sky-200">
+                                <div class="text-xs font-bold text-navy-700 uppercase">Bahasa Indonesia</div>
+                                <div class="text-3xl font-extrabold text-navy-900 mt-1">${bi}</div>
+                            </div>
+                            <div class="p-4 rounded-xl bg-sky-50 border border-sky-200">
+                                <div class="text-xs font-bold text-navy-700 uppercase">Matematika</div>
+                                <div class="text-3xl font-extrabold text-navy-900 mt-1">${mtk}</div>
+                            </div>
+                            <div class="p-4 rounded-xl bg-amber-50 border border-amber-200">
+                                <div class="text-xs font-bold text-amber-800 uppercase">Survei Karakter</div>
+                                <div class="text-xl font-extrabold text-amber-700 mt-2">${s.completed.karakter ? 'Selesai (' + s.scores.karakter + '%)' : 'Belum'}</div>
+                            </div>
+                            <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                                <div class="text-xs font-bold text-emerald-800 uppercase">Lingkungan Belajar</div>
+                                <div class="text-xl font-extrabold text-emerald-700 mt-2">${s.completed.sulingjar ? 'Selesai (' + s.scores.sulingjar + '%)' : 'Belum'}</div>
+                            </div>
+                        </div>
+                        <div class="mt-5 p-4 bg-navy-900 text-white rounded-xl flex items-center justify-between">
+                            <span class="text-sm font-semibold">Rata-Rata Nilai TKA (Literasi & Numerasi)</span>
+                            <span class="text-2xl font-extrabold text-amber-300">${avg}</span>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+
+        // =========================================================================
+        // 7. PANEL KONTROL PROKTOR (4 TAB + PENGATURAN FIREBASE)
+        // =========================================================================
+        function viewProktor() {
+            const tab = state.proktorTab;
+            const total = state.students.length;
+            const selesai = state.students.filter(s => s.status === 'Selesai').length;
+
+            return `
+                <div class="min-h-screen flex flex-col md:flex-row bg-slate-100">
+                    <aside class="w-full md:w-64 bg-navy-900 text-white flex flex-col shrink-0">
+                        <div class="p-5 border-b border-white/10 flex items-center justify-between md:block">
+                            <div>
+                                <div class="font-extrabold text-sm">PROKTOR TKA SD</div>
+                                <div class="text-[11px] text-sky-300">Simulasi 2026/2027</div>
+                            </div>
+                            <button onclick="logout()" class="md:hidden text-xs bg-rose-600 px-3 py-1.5 rounded-lg font-bold">Keluar</button>
+                        </div>
+                        <nav class="p-3 flex md:flex-col gap-1.5 overflow-x-auto flex-1 text-sm font-semibold">
+                            <button onclick="switchProktorTab('token')" class="px-3.5 py-2.5 rounded-xl text-left whitespace-nowrap ${tab === 'token' ? 'bg-navy-600 text-white' : 'text-slate-300 hover:bg-white/10'}">Token & Status</button>
+                            <button onclick="switchProktorTab('peserta')" class="px-3.5 py-2.5 rounded-xl text-left whitespace-nowrap ${tab === 'peserta' ? 'bg-navy-600 text-white' : 'text-slate-300 hover:bg-white/10'}">Peserta</button>
+                            <button onclick="switchProktorTab('banksoal')" class="px-3.5 py-2.5 rounded-xl text-left whitespace-nowrap ${tab === 'banksoal' ? 'bg-navy-600 text-white' : 'text-slate-300 hover:bg-white/10'}">Bank Soal / Upload</button>
+                            <button onclick="switchProktorTab('kartu')" class="px-3.5 py-2.5 rounded-xl text-left whitespace-nowrap ${tab === 'kartu' ? 'bg-navy-600 text-white' : 'text-slate-300 hover:bg-white/10'}">Kartu Peserta</button>
+                        </nav>
+                        <div class="hidden md:block p-4 border-t border-white/10 space-y-2">
+                            <button onclick="openFirebaseModal()" class="w-full bg-white/10 hover:bg-white/20 text-white font-bold py-2.5 rounded-xl text-xs">Pengaturan Firebase</button>
+                            <button onclick="logout()" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 rounded-xl text-xs">Keluar Proktor</button>
+                        </div>
+                    </aside>
+
+                    <div class="flex-1 flex flex-col min-w-0">
+                        <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h1 class="text-base sm:text-lg font-bold text-slate-800">${escapeHtml(state.settings.schoolName)}</h1>
+                                <p class="text-xs text-slate-500">Peserta: ${total} &bull; Selesai: ${selesai}</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button onclick="openFirebaseModal()" class="bg-navy-900 hover:bg-navy-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                    ${cloud.status === 'online' ? 'Cloud: Online' : 'Hubungkan Firebase'}
+                                </button>
+                                <div class="bg-sky-50 border border-sky-200 px-3 py-1.5 rounded-lg text-xs">
+                                    Token: <b class="font-mono text-sm text-navy-900 ml-1">${escapeHtml(state.settings.token)}</b>
+                                </div>
+                            </div>
+                        </header>
+                        <main class="p-4 sm:p-6 flex-1 overflow-y-auto">
+                            ${tab === 'token' ? proktorTokenTab() : ''}
+                            ${tab === 'peserta' ? proktorPesertaTab() : ''}
+                            ${tab === 'banksoal' ? proktorBankTab() : ''}
+                            ${tab === 'kartu' ? proktorKartuTab() : ''}
+                        </main>
+                    </div>
+                </div>
+            `;
+        }
+
+        function proktorTokenTab() {
+            return `
+                <div class="max-w-3xl bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-base font-bold text-navy-900">Pengaturan Token & Status Ujian</h2>
+                        <span class="text-xs font-bold px-2.5 py-1 rounded-full ${cloud.status === 'online' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                            ${cloud.status === 'online' ? 'Sinkronisasi Real-time Aktif' : 'Mode Lokal (Belum Terhubung Firebase)'}
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="bg-sky-50 border border-sky-200 rounded-xl p-4">
+                            <label class="block text-xs font-bold uppercase text-navy-900 mb-2">Token Aktif (6 Huruf)</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="set-token" maxlength="6" value="${escapeHtml(state.settings.token)}" class="w-full font-mono text-2xl font-extrabold text-center uppercase py-2 rounded-xl border-2 border-navy-600 bg-white">
+                                <button onclick="document.getElementById('set-token').value=generateToken()" class="px-3.5 rounded-xl bg-white border border-slate-300 font-bold text-xs hover:bg-slate-100">Acak</button>
+                            </div>
+                        </div>
+                        <div class="space-y-3 text-xs">
+                            <div>
+                                <label class="block font-bold uppercase text-slate-600 mb-1">Durasi TKA (Menit)</label>
+                                <input type="number" id="set-dur" min="5" max="180" value="${state.settings.durationMinutes}" class="w-full px-3 py-2 border rounded-xl font-bold text-sm">
+                            </div>
+                            <div>
+                                <label class="block font-bold uppercase text-slate-600 mb-1">Durasi Survei (Menit)</label>
+                                <input type="number" id="set-sur-dur" min="5" max="120" value="${state.settings.surveyDurationMinutes}" class="w-full px-3 py-2 border rounded-xl font-bold text-sm">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between flex-wrap gap-3 pt-3 border-t">
+                        <button onclick="confirmResetAll()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-4 py-2.5 rounded-xl">Reset Data ke Default</button>
+                        <button onclick="saveTokenSettings()" class="bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold px-6 py-2.5 rounded-xl">Simpan & Sinkronkan</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function proktorPesertaTab() {
+            return `
+                <div class="space-y-4">
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="openAddStudent()" class="bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ Tambah Peserta</button>
+                            <button onclick="downloadStudentCSVTemplate()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Download Template CSV</button>
+                            <label class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer">
+                                Import CSV Siswa
+                                <input type="file" accept=".csv" onchange="importStudentCSV(event)" class="hidden">
+                            </label>
+                        </div>
+                        <button onclick="exportRekapCSV()" class="bg-amber-400 hover:bg-amber-500 text-slate-900 text-xs font-bold px-3.5 py-2 rounded-xl">Export Rekap Nilai CSV</button>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                                <thead>
+                                    <tr class="bg-navy-900 text-white text-[11px] uppercase">
+                                        <th class="p-3">Nama</th>
+                                        <th class="p-3">NISN / Username</th>
+                                        <th class="p-3">Password</th>
+                                        <th class="p-3">Status</th>
+                                        <th class="p-3 text-center">BIN</th>
+                                        <th class="p-3 text-center">MTK</th>
+                                        <th class="p-3 text-center">Survei</th>
+                                        <th class="p-3 text-center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200">
+                                    ${state.students.map(s => `
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="p-3 font-bold text-slate-800">${escapeHtml(s.nama)}</td>
+                                            <td class="p-3 font-mono">${escapeHtml(s.nisn)}</td>
+                                            <td class="p-3 font-mono">${escapeHtml(s.password)}</td>
+                                            <td class="p-3">${escapeHtml(s.status)}</td>
+                                            <td class="p-3 text-center font-bold text-navy-700">${s.scores.bindo !== null ? s.scores.bindo : '-'}</td>
+                                            <td class="p-3 text-center font-bold text-navy-700">${s.scores.mtk !== null ? s.scores.mtk : '-'}</td>
+                                            <td class="p-3 text-center">${(s.completed.karakter && s.completed.sulingjar) ? 'Selesai' : (s.completed.karakter || s.completed.sulingjar ? 'Sebagian' : '-')}</td>
+                                            <td class="p-3 text-center whitespace-nowrap">
+                                                <button onclick="previewSingleCard('${escapeHtml(s.nisn)}')" class="text-xs bg-sky-50 hover:bg-sky-100 text-navy-700 border border-sky-300 px-2.5 py-1 rounded-lg font-bold">Kartu</button>
+                                                <button onclick="removeStudent('${escapeHtml(s.nisn)}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 px-2.5 py-1 rounded-lg font-bold ml-1">Hapus</button>
+                                            </td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function proktorBankTab() {
+            const sub = state.bankTab;
+            const list = BANK_SOAL[sub] || [];
+            return `
+                <div class="space-y-4">
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap gap-2">
+                        ${SUBTEST_ORDER.map(k => `
+                            <button onclick="state.bankTab='${k}'; render();" class="px-4 py-2 rounded-xl text-xs font-bold ${sub === k ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+                                ${escapeHtml(SUBTEST_INFO[k].title)} (${(BANK_SOAL[k] || []).length})
+                            </button>
+                        `).join('')}
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="openAddQuestionModal('${sub}')" class="bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ Tambah Soal Manual</button>
+                            <button onclick="downloadQuestionCSVTemplate('${sub}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Template Soal CSV</button>
+                            <button onclick="downloadQuestionJSON('${sub}')" class="bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Export JSON</button>
+                        </div>
+                        <label class="bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
+                            Upload / Ganti Soal (CSV/JSON)
+                            <input type="file" accept=".csv,.json" onchange="uploadQuestionFile(event, '${sub}')" class="hidden">
+                        </label>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                        <div class="px-4 py-3 bg-navy-900 text-white text-sm font-bold">Daftar Butir: ${escapeHtml(SUBTEST_INFO[sub].title)} (${list.length})</div>
+                        <div class="max-h-96 overflow-y-auto divide-y divide-slate-200 text-xs">
+                            ${list.map((q, i) => `
+                                <div class="p-3.5 flex items-start justify-between gap-3 hover:bg-slate-50">
+                                    <div class="min-w-0">
+                                        <div class="font-bold text-navy-700">#${i + 1} [${escapeHtml(q.type)}] ${escapeHtml(q.domain || '')}</div>
+                                        <div class="text-slate-800 font-semibold mt-0.5">${escapeHtml(q.question)}</div>
+                                    </div>
+                                    <button onclick="removeQuestion('${sub}', ${i})" class="bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg font-bold shrink-0">Hapus</button>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function proktorKartuTab() {
+            return `
+                <div class="space-y-5">
+                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                        <div class="bg-navy-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="font-bold text-base">Kustomisasi & Cetak Kartu Peserta Ujian</div>
+                                <div class="text-xs text-sky-200">Layout cetak A4 Grid 2x2 bergaris potong putus-putus.</div>
+                            </div>
+                            <button onclick="printAllCards()" class="bg-amber-400 hover:bg-amber-500 text-slate-900 font-bold text-xs px-4 py-2 rounded-xl">Cetak Semua Kartu (${state.students.length})</button>
+                        </div>
+                        <div class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Nama Sekolah</label><input type="text" id="k-school" value="${escapeHtml(state.settings.schoolName)}" class="w-full px-3 py-2 border rounded-xl"></div>
+                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Alamat / Kota</label><input type="text" id="k-addr" value="${escapeHtml(state.settings.schoolAddress)}" class="w-full px-3 py-2 border rounded-xl"></div>
+                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Ruang & Sesi</label><input type="text" id="k-room" value="${escapeHtml(state.settings.examRoomSession)}" class="w-full px-3 py-2 border rounded-xl"></div>
+                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Tanggal Ujian</label><input type="text" id="k-date" value="${escapeHtml(state.settings.examDate)}" class="w-full px-3 py-2 border rounded-xl"></div>
+                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Kepala Sekolah / Proktor</label><input type="text" id="k-head" value="${escapeHtml(state.settings.headmasterName)}" class="w-full px-3 py-2 border rounded-xl"></div>
+                            <div class="flex items-end">
+                                <label class="flex items-center gap-2 p-2.5 rounded-xl border bg-slate-50 w-full cursor-pointer">
+                                    <input type="checkbox" id="k-showtoken" ${state.settings.showTokenOnCard ? 'checked' : ''} class="w-4 h-4 accent-navy-600">
+                                    <span class="font-bold text-slate-700">Tampilkan Token Aktif</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="px-5 pb-4 flex justify-end">
+                            <button onclick="saveCardConfig()" class="bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl">Simpan Identitas Kartu</button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        ${state.students.map(s => `
+                            <div class="space-y-1">
+                                ${buildExamCardHtml(s)}
+                                <div class="text-right">
+                                    <button onclick="printSingleCard('${escapeHtml(s.nisn)}')" class="text-xs font-bold text-navy-600 hover:underline">Cetak Kartu ${escapeHtml(s.nama)}</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // =========================================================================
+        // 8. AKSI & EVENT HANDLERS
+        // =========================================================================
+        function switchLoginTab(t) { state.loginTab = t; render(); }
+        function switchProktorTab(t) { state.proktorTab = t; render(); }
+        function setFontSize(sz) { state.exam.fontSize = sz; render(); }
+        function toggleGrid() { state.exam.showGrid = !state.exam.showGrid; render(); }
+
+        function fillDemoStudent() {
+            const d = state.students[0];
+            if (!d) return;
+            document.getElementById('login-nisn').value = d.nisn;
+            document.getElementById('login-pass').value = d.password;
+            document.getElementById('login-token').value = state.settings.token;
+        }
+
+        function fillDemoProktor() {
+            document.getElementById('proktor-user').value = 'proktor';
+            document.getElementById('proktor-pass').value = '12345';
+        }
+
+        function handleStudentLogin(e) {
+            e.preventDefault();
+            if (!state.settings.examActive) return showToast('Ujian sedang dikunci proktor.', 'error');
+            const nisn = document.getElementById('login-nisn').value.trim();
+            const pass = document.getElementById('login-pass').value.trim();
+            const tok = document.getElementById('login-token').value.trim().toUpperCase();
+            if (tok !== state.settings.token.toUpperCase()) return showToast('Token aktif salah!', 'error');
+            const s = state.students.find(x => (x.nisn === nisn || x.username === nisn) && x.password === pass);
+            if (!s) return showToast('Username/NISN atau Password salah!', 'error');
+            state.activeNisn = s.nisn;
+            if (s.status === 'Belum Login') { s.status = 'Login'; saveState(); }
+            state.view = 'confirm';
+            render();
+        }
+
+        function handleProktorLogin(e) {
+            e.preventDefault();
+            const u = document.getElementById('proktor-user').value.trim();
+            const p = document.getElementById('proktor-pass').value.trim();
+            if (u === 'proktor' && p === '12345') {
+                state.view = 'proktor';
+                showToast('Selamat datang di Panel Proktor.', 'success');
+                render();
+            } else {
+                showToast('Username atau Password proktor salah!', 'error');
+            }
+        }
+
+        function logout() {
+            stopTimer();
+            state.activeNisn = null;
+            state.view = 'login';
+            render();
+        }
+
+        function startSubtest(sub) {
+            const s = getActiveStudent();
+            if (!s) return;
+            s.status = 'Mengerjakan ' + SUBTEST_INFO[sub].title;
+            saveState();
+            state.exam.subject = sub;
+            state.exam.index = 0;
+            state.exam.showGrid = false;
+            state.view = 'exam';
+            startTimer(sub);
+            render();
+        }
+
+        function goQuestion(i) {
+            const list = BANK_SOAL[state.exam.subject] || [];
+            if (i >= 0 && i < list.length) {
+                state.exam.index = i;
+                render();
+            }
+        }
+
+        function jumpQuestion(i) {
+            state.exam.index = i;
+            state.exam.showGrid = false;
+            render();
+        }
+
+        function getCloudDocRef(col, docId) {
+            if (!cloud.db) return null;
+            return cloud.db.collection(col).doc(docId);
+        }
+
+        async function pushToCloud(section, payloadStudent) {
+            if (!cloud.db || cloud.isApplyingRemote) return;
+            try {
+                if (!section || section === 'config') {
+                    await cloud.db.collection(COL_STATE).doc(DOC_CONFIG).set({
+                        ...state.settings,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                }
+                if (!section || section === 'bank') {
+                    await cloud.db.collection(COL_STATE).doc(DOC_BANK).set({
+                        bindo: BANK_SOAL.bindo || [],
+                        mtk: BANK_SOAL.mtk || [],
+                        karakter: BANK_SOAL.karakter || [],
+                        sulingjar: BANK_SOAL.sulingjar || [],
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                }
+                if (section === 'student' && payloadStudent && payloadStudent.nisn) {
+                    const sId = String(payloadStudent.nisn).trim();
+                    await cloud.db.collection(COL_PESERTA).doc(sId).set({
+                        ...payloadStudent,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                    await cloud.db.collection(COL_HASIL).doc(sId).set({
+                        nisn: payloadStudent.nisn,
+                        nama: payloadStudent.nama,
+                        kelas: payloadStudent.kelas,
+                        status: payloadStudent.status,
+                        scores: payloadStudent.scores,
+                        completed: payloadStudent.completed,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                }
+                if (!section || section === 'all_students') {
+                    for (const st of state.students) {
+                        const sId = String(st.nisn).trim();
+                        if (!sId) continue;
+                        await cloud.db.collection(COL_PESERTA).doc(sId).set({
+                            ...st,
+                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                        }, { merge: true });
+                    }
+                }
+            } catch (err) {
+                console.warn('Gagal mengirim update ke Firestore:', err);
+            }
+        }
+
+        function initCloudSync() {
+            if (typeof firebase === 'undefined' || !firebase.initializeApp) {
+                cloud.status = 'local';
+                render();
+                return;
+            }
+            try {
+                cloud.status = 'connecting';
+                render();
+
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(firebaseConfig);
+                }
+                cloud.db = firebase.firestore();
+
+                // Hentikan listener lama jika ada
+                cloud.unsubs.forEach(u => { try { u(); } catch (e) {} });
+                cloud.unsubs = [];
+
+                // 1) Listener real-time tka_state/config
+                const uConfig = cloud.db.collection(COL_STATE).doc(DOC_CONFIG).onSnapshot((snap) => {
+                    cloud.status = 'online';
+                    cloud.errorMsg = '';
+                    if (snap.exists) {
+                        const data = snap.data();
+                        cloud.isApplyingRemote = true;
+                        try {
+                            state.settings = { ...DEFAULT_SETTINGS, ...data };
+                            saveLocalOnly();
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        if (state.view !== 'exam') render();
+                    } else {
+                        pushToCloud('config');
+                    }
+                }, (err) => {
+                    console.warn('Firestore config listener error:', err);
+                    cloud.status = 'error';
+                    cloud.errorMsg = err.message || 'Gagal sinkronisasi';
+                    render();
+                });
+
+                // 2) Listener real-time tka_state/bank_soal
+                const uBank = cloud.db.collection(COL_STATE).doc(DOC_BANK).onSnapshot((snap) => {
+                    cloud.status = 'online';
+                    if (snap.exists) {
+                        const data = snap.data();
+                        cloud.isApplyingRemote = true;
+                        try {
+                            BANK_SOAL = {
+                                bindo: Array.isArray(data.bindo) && data.bindo.length ? data.bindo : BANK_SOAL.bindo,
+                                mtk: Array.isArray(data.mtk) && data.mtk.length ? data.mtk : BANK_SOAL.mtk,
+                                karakter: Array.isArray(data.karakter) && data.karakter.length ? data.karakter : BANK_SOAL.karakter,
+                                sulingjar: Array.isArray(data.sulingjar) && data.sulingjar.length ? data.sulingjar : BANK_SOAL.sulingjar
+                            };
+                            saveLocalOnly();
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        if (state.view !== 'exam') render();
+                    } else {
+                        pushToCloud('bank');
+                    }
+                }, (err) => console.warn('Firestore bank_soal listener error:', err));
+
+                // 3) Listener real-time koleksi tka_peserta
+                const uPeserta = cloud.db.collection(COL_PESERTA).onSnapshot((snap) => {
+                    cloud.status = 'online';
+                    if (snap.empty) {
+                        pushToCloud('all_students');
+                        return;
+                    }
+                    const remoteList = [];
+                    snap.forEach(doc => {
+                        const d = doc.data();
+                        if (d && d.nisn) remoteList.push(createStudent(d));
+                    });
+                    if (remoteList.length > 0) {
+                        cloud.isApplyingRemote = true;
+                        try {
+                            state.students = remoteList.sort((a, b) => a.nama.localeCompare(b.nama));
+                            saveLocalOnly();
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        if (state.view !== 'exam') render();
+                    }
+                }, (err) => console.warn('Firestore tka_peserta listener error:', err));
+
+                // 4) Listener real-time koleksi tka_hasil
+                const uHasil = cloud.db.collection(COL_HASIL).onSnapshot((snap) => {
+                    if (snap.empty) return;
+                    cloud.isApplyingRemote = true;
+                    try {
+                        snap.forEach(doc => {
+                            const h = doc.data();
+                            const idx = state.students.findIndex(x => x.nisn === h.nisn);
+                            if (idx >= 0) {
+                                state.students[idx].status = h.status || state.students[idx].status;
+                                state.students[idx].scores = { ...state.students[idx].scores, ...(h.scores || {}) };
+                                state.students[idx].completed = { ...state.students[idx].completed, ...(h.completed || {}) };
+                            }
+                        });
+                        saveLocalOnly();
+                    } finally {
+                        cloud.isApplyingRemote = false;
+                    }
+                    if (state.view === 'proktor' && (state.proktorTab === 'peserta' || state.proktorTab === 'rekap')) {
+                        render();
+                    }
+                }, (err) => console.warn('Firestore tka_hasil listener error:', err));
+
+                cloud.unsubs.push(uConfig, uBank, uPeserta, uHasil);
+                render();
+            } catch (err) {
+                console.error('Inisialisasi Firebase compat gagal:', err);
+                cloud.status = 'error';
+                cloud.errorMsg = err.message || 'Gagal terhubung';
+                render();
+            }
+        }
+
+        function getSyncBadgeHtml() {
+            if (cloud.status === 'online') {
+                return '<span class="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-100 border border-emerald-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Online / Real-time</span>';
+            }
+            if (cloud.status === 'connecting') {
+                return '<span class="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-100 border border-amber-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>Menghubungkan...</span>';
+            }
+            if (cloud.status === 'error') {
+                return '<span class="inline-flex items-center gap-1.5 bg-rose-500/20 text-rose-100 border border-rose-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Offline (Lokal)</span>';
+            }
+            return '<span class="inline-flex items-center gap-1.5 bg-white/10 text-sky-100 border border-white/20 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Mode Lokal</span>';
+        }
+
+        function choosePG(optIdx) {
+            const s = getActiveStudent();
+            const sub = state.exam.subject;
+            const q = BANK_SOAL[sub][state.exam.index];
+            s.answers[sub][q.id] = optIdx;
+            saveState();
+            render();
+        }
+
+        function choosePGK(e, optIdx) {
+            e.preventDefault();
+            const s = getActiveStudent();
+            const sub = state.exam.subject;
+            const q = BANK_SOAL[sub][state.exam.index];
+            let arr = Array.isArray(s.answers[sub][q.id]) ? [...s.answers[sub][q.id]] : [];
+            if (arr.includes(optIdx)) arr = arr.filter(x => x !== optIdx);
+            else arr.push(optIdx);
+            s.answers[sub][q.id] = arr;
+            saveState();
+            render();
+        }
+
+        function chooseBS(rIdx, val) {
+            const s = getActiveStudent();
+            const sub = state.exam.subject;
+            const q = BANK_SOAL[sub][state.exam.index];
+            let arr = Array.isArray(s.answers[sub][q.id]) ? [...s.answers[sub][q.id]] : new Array(q.statements.length).fill(null);
+            arr[rIdx] = val;
+            s.answers[sub][q.id] = arr;
+            saveState();
+            render();
+        }
+
+        function toggleRagu() {
+            const s = getActiveStudent();
+            const sub = state.exam.subject;
+            const q = BANK_SOAL[sub][state.exam.index];
+            s.ragu[sub][q.id] = !s.ragu[sub][q.id];
+            saveState();
+            render();
+        }
+
+        function confirmFinishSubtest() {
+            const s = getActiveStudent();
+            const sub = state.exam.subject;
+            const list = BANK_SOAL[sub] || [];
+            let done = 0;
+            list.forEach(q => { if (isAnswered(q, s.answers[sub][q.id])) done++; });
+            openModal(`
+                <div class="p-6 text-center">
+                    <h3 class="text-lg font-bold text-slate-800">Kumpulkan ${escapeHtml(SUBTEST_INFO[sub].title)}?</h3>
+                    <p class="text-sm text-slate-600 mt-2">Anda telah menjawab <b>${done} dari ${list.length}</b> butir soal.</p>
+                    <div class="flex gap-2 mt-5">
+                        <button onclick="closeModal()" class="flex-1 bg-slate-200 py-2.5 rounded-xl font-bold text-sm">Cek Kembali</button>
+                        <button onclick="closeModal(); finishCurrentSubtest();" class="flex-1 bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-sm">Ya, Kumpulkan</button>
+                    </div>
+                </div>
+            `);
+        }
+
+        function finishCurrentSubtest() {
+            stopTimer();
+            const s = getActiveStudent();
+            const sub = state.exam.subject;
+            s.scores[sub] = calculateScore(s, sub);
+            s.completed[sub] = true;
+            const nxt = getNextSubtest(s);
+            if (!nxt) {
+                s.status = 'Selesai';
+                saveState();
+                state.view = 'result';
+                showToast('Selamat! Seluruh tahapan selesai & tersimpan.', 'success');
+            } else {
+                s.status = 'Selesai ' + SUBTEST_INFO[sub].title;
+                saveState();
+                state.view = 'confirm';
+                showToast(SUBTEST_INFO[sub].title + ' selesai. Lanjut tahap berikutnya.', 'success');
+            }
+            render();
+        }
+
+        function saveTokenSettings() {
+            const tok = (document.getElementById('set-token').value || '').trim().toUpperCase();
+            if (tok.length < 4) return showToast('Token minimal 4 karakter.', 'error');
+            state.settings.token = tok;
+            state.settings.durationMinutes = parseInt(document.getElementById('set-dur').value, 10) || 60;
+            state.settings.surveyDurationMinutes = parseInt(document.getElementById('set-sur-dur').value, 10) || 20;
+            saveState();
+            showToast('Token & durasi berhasil disimpan!', 'success');
+            render();
+        }
+
+        function saveCardConfig() {
+            state.settings.schoolName = document.getElementById('k-school').value.trim() || state.settings.schoolName;
+            state.settings.schoolAddress = document.getElementById('k-addr').value.trim();
+            state.settings.examRoomSession = document.getElementById('k-room').value.trim() || 'Ruang 01 / Sesi 1';
+            state.settings.examDate = document.getElementById('k-date').value.trim();
+            state.settings.headmasterName = document.getElementById('k-head').value.trim();
+            state.settings.showTokenOnCard = !!document.getElementById('k-showtoken').checked;
+            saveState();
+            showToast('Identitas Kartu Peserta disimpan!', 'success');
+            render();
+        }
+
+        function confirmResetAll() {
+            openModal(`
+                <div class="p-6 text-center">
+                    <h3 class="text-lg font-bold text-slate-800">Reset Semua Data ke Default?</h3>
+                    <p class="text-sm text-slate-600 mt-2">Seluruh data peserta, nilai, pengaturan, dan soal kustom akan dikembalikan ke awal.</p>
+                    <div class="flex gap-2 mt-5">
+                        <button onclick="closeModal()" class="flex-1 bg-slate-200 py-2.5 rounded-xl font-bold text-sm">Batal</button>
+                        <button onclick="closeModal(); executeResetAll();" class="flex-1 bg-rose-600 text-white py-2.5 rounded-xl font-bold text-sm">Ya, Reset</button>
+                    </div>
+                </div>
+            `);
+        }
+
+        function executeResetAll() {
+            localStorage.removeItem(STORAGE_KEY);
+            state.settings = { ...DEFAULT_SETTINGS };
+            state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+            BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
+            saveState();
+            showToast('Semua data telah di-reset ke default.', 'info');
+            render();
+        }
+
+        function openAddStudent() {
+            openModal(`
+                <div class="p-5">
+                    <h3 class="font-bold text-slate-800 mb-3">Tambah Peserta Manual</h3>
+                    <form onsubmit="submitNewStudent(event)" class="space-y-3 text-sm">
+                        <input type="text" id="ns-nama" required placeholder="Nama Lengkap" class="w-full px-3 py-2 border rounded-xl">
+                        <input type="text" id="ns-nisn" required placeholder="NISN / Username" class="w-full px-3 py-2 border rounded-xl">
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="ns-kelas" required value="VI-A" placeholder="Kelas" class="w-full px-3 py-2 border rounded-xl">
+                            <input type="text" id="ns-pass" required value="123" placeholder="Password" class="w-full px-3 py-2 border rounded-xl">
+                        </div>
+                        <div class="flex gap-2 pt-2">
+                            <button type="button" onclick="closeModal()" class="flex-1 bg-slate-200 py-2 rounded-xl font-bold">Batal</button>
+                            <button type="submit" class="flex-1 bg-navy-600 text-white py-2 rounded-xl font-bold">Simpan</button>
+                        </div>
+                    </form>
+                </div>
+            `);
+        }
+
+        function submitNewStudent(e) {
+            e.preventDefault();
+            const nama = document.getElementById('ns-nama').value.trim();
+            const nisn = document.getElementById('ns-nisn').value.trim();
+            const kelas = document.getElementById('ns-kelas').value.trim();
+            const password = document.getElementById('ns-pass').value.trim();
+            if (state.students.some(s => s.nisn === nisn)) return showToast('NISN sudah terdaftar!', 'error');
+            state.students.push(createStudent({ nama, nisn, kelas, password }));
+            saveState();
+            closeModal();
+            showToast('Peserta ditambahkan!', 'success');
+            render();
+        }
+
+        function removeStudent(nisn) {
+            state.students = state.students.filter(s => s.nisn !== nisn);
+            saveState();
+            showToast('Peserta dihapus.', 'warning');
+            render();
+        }
+
+        function downloadFile(filename, content, mime) {
+            const blob = new Blob([content], { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function downloadStudentCSVTemplate() {
+            const csv = 'NISN,Nama,Kelas,Password\n0134567811,Kayla Putri,VI-A,123\n0134567812,Rizky Pratama,VI-B,123';
+            downloadFile('Template_Peserta_TKA_SD_2026_2027.csv', csv, 'text/csv;charset=utf-8;');
+            showToast('Template CSV siswa diunduh.', 'success');
+        }
+
+        function importStudentCSV(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const lines = String(ev.target.result || '').split(/\r?\n/).filter(Boolean);
+                let added = 0;
+                lines.forEach((line, idx) => {
+                    if (idx === 0 && line.toLowerCase().includes('nisn')) return;
+                    const p = line.split(/[,;]/).map(x => x.trim());
+                    if (p.length >= 2 && p[0] && p[1] && !state.students.some(s => s.nisn === p[0])) {
+                        state.students.push(createStudent({ nisn: p[0], nama: p[1], kelas: p[2] || 'VI-A', password: p[3] || '123' }));
+                        added++;
+                    }
+                });
+                saveState();
+                showToast('Berhasil impor ' + added + ' peserta!', 'success');
+                render();
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        }
+
+        function exportRekapCSV() {
+            const rows = ['NISN,Nama,Kelas,Status,Nilai_BIN,Nilai_MTK,Survei_Karakter,Survei_Sulingjar'];
+            state.students.forEach(s => {
+                rows.push([s.nisn, '"' + s.nama + '"', s.kelas, '"' + s.status + '"', s.scores.bindo ?? '', s.scores.mtk ?? '', s.scores.karakter ?? '', s.scores.sulingjar ?? ''].join(','));
+            });
+            downloadFile('Rekap_Nilai_TKA_SD_2026_2027.csv', rows.join('\n'), 'text/csv;charset=utf-8;');
+            showToast('Rekap nilai CSV berhasil diekspor.', 'success');
+        }
+
+        function openAddQuestionModal(sub) {
+            const isSur = SUBTEST_INFO[sub].isSurvey;
+            openModal(`
+                <div class="p-5 overflow-y-auto">
+                    <h3 class="font-bold text-slate-800 mb-3">Tambah Soal Manual &mdash; ${escapeHtml(SUBTEST_INFO[sub].title)}</h3>
+                    <form onsubmit="submitNewQuestion(event, '${sub}')" class="space-y-3 text-xs">
+                        <input type="text" id="nq-domain" required placeholder="Domain / Aspek" value="${isSur ? 'Karakter' : 'Umum'}" class="w-full px-3 py-2 border rounded-xl">
+                        <textarea id="nq-stim" rows="2" placeholder="Stimulus / Konteks (opsional)" class="w-full px-3 py-2 border rounded-xl"></textarea>
+                        <textarea id="nq-q" rows="2" required placeholder="Pertanyaan / Pernyataan" class="w-full px-3 py-2 border rounded-xl"></textarea>
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="nq-a" required value="${isSur ? 'Sangat Tidak Sesuai' : ''}" placeholder="Opsi A" class="px-3 py-1.5 border rounded-lg">
+                            <input type="text" id="nq-b" required value="${isSur ? 'Tidak Sesuai' : ''}" placeholder="Opsi B" class="px-3 py-1.5 border rounded-lg">
+                            <input type="text" id="nq-c" required value="${isSur ? 'Sesuai' : ''}" placeholder="Opsi C" class="px-3 py-1.5 border rounded-lg">
+                            <input type="text" id="nq-d" required value="${isSur ? 'Sangat Sesuai' : ''}" placeholder="Opsi D" class="px-3 py-1.5 border rounded-lg">
+                        </div>
+                        ${!isSur ? '<input type="text" id="nq-key" required value="A" placeholder="Kunci (A/B/C/D)" class="w-full px-3 py-2 border rounded-xl uppercase font-bold">' : ''}
+                        <div class="flex gap-2 pt-2">
+                            <button type="button" onclick="closeModal()" class="flex-1 bg-slate-200 py-2 rounded-xl font-bold">Batal</button>
+                            <button type="submit" class="flex-1 bg-navy-600 text-white py-2 rounded-xl font-bold">Simpan Soal</button>
+                        </div>
+                    </form>
+                </div>
+            `, 'max-w-lg');
+        }
+
+        function submitNewQuestion(e, sub) {
+            e.preventDefault();
+            const isSur = SUBTEST_INFO[sub].isSurvey;
+            const item = {
+                id: sub.toUpperCase().slice(0, 3) + '-M' + Date.now().toString().slice(-4),
+                type: isSur ? 'SURVEI' : 'PG',
+                domain: document.getElementById('nq-domain').value.trim(),
+                stimulus: document.getElementById('nq-stim').value.trim(),
+                question: document.getElementById('nq-q').value.trim(),
+                options: [
+                    document.getElementById('nq-a').value.trim(),
+                    document.getElementById('nq-b').value.trim(),
+                    document.getElementById('nq-c').value.trim(),
+                    document.getElementById('nq-d').value.trim()
+                ]
+            };
+            if (isSur) {
+                item.weights = [1, 2, 3, 4];
+            } else {
+                const map = { A: 0, B: 1, C: 2, D: 3 };
+                const k = document.getElementById('nq-key').value.trim().toUpperCase();
+                item.answer = map[k] !== undefined ? map[k] : 0;
+            }
+            BANK_SOAL[sub].push(item);
+            saveState();
+            closeModal();
+            showToast('Soal berhasil ditambahkan!', 'success');
+            render();
+        }
+
+        function removeQuestion(sub, idx) {
+            BANK_SOAL[sub].splice(idx, 1);
+            saveState();
+            showToast('Soal dihapus.', 'warning');
+            render();
+        }
+
+        function downloadQuestionCSVTemplate(sub) {
+            const isSur = SUBTEST_INFO[sub].isSurvey;
+            const csv = isSur
+                ? 'tipe;domain;stimulus;pertanyaan;opsi_a;opsi_b;opsi_c;opsi_d\nSURVEI;Mandiri;Menyiapkan buku sendiri.;Saya menyiapkan buku sesuai jadwal.;Sangat Tidak Sesuai;Tidak Sesuai;Sesuai;Sangat Sesuai'
+                : 'tipe;domain;stimulus;pertanyaan;opsi_a;opsi_b;opsi_c;opsi_d;kunci\nPG;Umum;Contoh bacaan singkat.;Contoh pertanyaan?;Pilihan A;Pilihan B;Pilihan C;Pilihan D;B';
+            downloadFile('Template_Soal_' + sub.toUpperCase() + '.csv', csv, 'text/csv;charset=utf-8;');
+            showToast('Template soal CSV diunduh.', 'success');
+        }
+
+        function downloadQuestionJSON(sub) {
+            downloadFile('Bank_Soal_' + sub.toUpperCase() + '.json', JSON.stringify(BANK_SOAL[sub] || [], null, 2), 'application/json');
+            showToast('Bank soal JSON diekspor.', 'success');
+        }
+
+        function uploadQuestionFile(e, sub) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                try {
+                    const txt = String(ev.target.result || '');
+                    let items = [];
+                    if (file.name.toLowerCase().endsWith('.json')) {
+                        const arr = JSON.parse(txt);
+                        if (!Array.isArray(arr)) throw new Error('JSON harus array.');
+                        items = arr;
+                    } else {
+                        const lines = txt.split(/\r?\n/).filter(Boolean);
+                        lines.forEach((line, i) => {
+                            if (i === 0 && line.toLowerCase().startsWith('tipe')) return;
+                            const c = line.split(';').map(x => x.trim());
+                            if (c.length < 4) return;
+                            const t = (c[0] || 'PG').toUpperCase();
+                            const opts = [c[4] || 'Opsi A', c[5] || 'Opsi B', c[6] || 'Opsi C', c[7] || 'Opsi D'];
+                            const id = sub.toUpperCase().slice(0, 3) + '-U' + i;
+                            if (t === 'SURVEI') {
+                                items.push({ id, type: 'SURVEI', domain: c[1] || 'Survei', stimulus: c[2] || '', question: c[3] || '', options: opts, weights: [1, 2, 3, 4] });
+                            } else {
+                                const map = { A: 0, B: 1, C: 2, D: 3 };
+                                items.push({ id, type: 'PG', domain: c[1] || 'Umum', stimulus: c[2] || '', question: c[3] || '', options: opts, answer: map[(c[8] || 'A').toUpperCase()] ?? 0 });
+                            }
+                        });
+                    }
+                    if (!items.length) return showToast('Tidak ada soal valid di file.', 'error');
+                    BANK_SOAL[sub] = items;
+                    saveState();
+                    showToast('Berhasil mengganti ' + items.length + ' soal!', 'success');
+                    render();
+                } catch (err) {
+                    console.error(err);
+                    showToast('File soal tidak valid. Periksa format CSV/JSON.', 'error');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        }
+
+        // =========================================================================
+        // 9. INISIALISASI APLIKASI
+        // =========================================================================
+        window.onload = function() {
+            loadState();
+            render();
+            initCloudSync();
+        };
+    </script>
+</body>
+</html>
