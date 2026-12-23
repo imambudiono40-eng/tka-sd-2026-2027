@@ -134,9 +134,9 @@
     <!-- Root Aplikasi -->
     <div id="app" class="flex-1 flex flex-col"></div>
 
-    <!-- Firebase JS SDK CDN (compat v10.12.2 untuk GitHub Pages tanpa build step) -->
+    <!-- Firebase JS SDK CDN (compat v10.12.2 untuk Realtime Database di GitHub Pages) -->
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
     <script>
         // =========================================================================
@@ -576,19 +576,6 @@
         function saveState() {
             saveLocalOnly();
             pushToCloud();
-        }
-
-        function getSyncBadgeHtml() {
-            if (cloud.status === 'online') {
-                return '<span class="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-100 border border-emerald-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Online / Tersinkron</span>';
-            }
-            if (cloud.status === 'connecting') {
-                return '<span class="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-100 border border-amber-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>Menghubungkan...</span>';
-            }
-            if (cloud.status === 'error') {
-                return '<span class="inline-flex items-center gap-1.5 bg-rose-500/20 text-rose-100 border border-rose-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Error Cloud</span>';
-            }
-            return '<span class="inline-flex items-center gap-1.5 bg-white/10 text-sky-100 border border-white/20 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Mode Lokal</span>';
         }
 
         // Modal Pengaturan Firebase untuk GitHub Pages
@@ -1568,55 +1555,53 @@
 
         function getCloudDocRef(col, docId) {
             if (!cloud.db) return null;
-            return cloud.db.collection(col).doc(docId);
+            return cloud.db.ref(col + '/' + docId);
         }
 
         async function pushToCloud(section, payloadStudent) {
             if (!cloud.db || cloud.isApplyingRemote) return;
             try {
                 if (!section || section === 'config') {
-                    await cloud.db.collection(COL_STATE).doc(DOC_CONFIG).set({
+                    await cloud.db.ref(COL_STATE + '/' + DOC_CONFIG).set({
                         ...state.settings,
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    }, { merge: true });
+                        updatedAt: Date.now()
+                    });
                 }
                 if (!section || section === 'bank') {
-                    await cloud.db.collection(COL_STATE).doc(DOC_BANK).set({
+                    await cloud.db.ref(COL_STATE + '/' + DOC_BANK).set({
                         bindo: BANK_SOAL.bindo || [],
                         mtk: BANK_SOAL.mtk || [],
                         karakter: BANK_SOAL.karakter || [],
                         sulingjar: BANK_SOAL.sulingjar || [],
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                        updatedAt: Date.now()
                     });
                 }
                 if (section === 'student' && payloadStudent && payloadStudent.nisn) {
                     const sId = String(payloadStudent.nisn).trim();
-                    await cloud.db.collection(COL_PESERTA).doc(sId).set({
+                    await cloud.db.ref(COL_PESERTA + '/' + sId).set({
                         ...payloadStudent,
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    }, { merge: true });
-                    await cloud.db.collection(COL_HASIL).doc(sId).set({
+                        updatedAt: Date.now()
+                    });
+                    await cloud.db.ref(COL_HASIL + '/' + sId).set({
                         nisn: payloadStudent.nisn,
                         nama: payloadStudent.nama,
                         kelas: payloadStudent.kelas,
                         status: payloadStudent.status,
                         scores: payloadStudent.scores,
                         completed: payloadStudent.completed,
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    }, { merge: true });
+                        updatedAt: Date.now()
+                    });
                 }
                 if (!section || section === 'all_students') {
-                    for (const st of state.students) {
+                    const mapPeserta = {};
+                    state.students.forEach(st => {
                         const sId = String(st.nisn).trim();
-                        if (!sId) continue;
-                        await cloud.db.collection(COL_PESERTA).doc(sId).set({
-                            ...st,
-                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                        }, { merge: true });
-                    }
+                        if (sId) mapPeserta[sId] = { ...st, updatedAt: Date.now() };
+                    });
+                    await cloud.db.ref(COL_PESERTA).set(mapPeserta);
                 }
             } catch (err) {
-                console.warn('Gagal mengirim update ke Firestore:', err);
+                console.warn('Gagal mengirim update ke Realtime Database:', err);
             }
         }
 
@@ -1633,18 +1618,19 @@
                 if (!firebase.apps.length) {
                     firebase.initializeApp(firebaseConfig);
                 }
-                cloud.db = firebase.firestore();
+                cloud.db = firebase.database();
 
                 // Hentikan listener lama jika ada
-                cloud.unsubs.forEach(u => { try { u(); } catch (e) {} });
+                cloud.unsubs.forEach(fn => { try { fn(); } catch (e) {} });
                 cloud.unsubs = [];
 
                 // 1) Listener real-time tka_state/config
-                const uConfig = cloud.db.collection(COL_STATE).doc(DOC_CONFIG).onSnapshot((snap) => {
+                const refConfig = cloud.db.ref(COL_STATE + '/' + DOC_CONFIG);
+                const onConfig = (snap) => {
                     cloud.status = 'online';
                     cloud.errorMsg = '';
-                    if (snap.exists) {
-                        const data = snap.data();
+                    const data = snap.val();
+                    if (data) {
                         cloud.isApplyingRemote = true;
                         try {
                             state.settings = { ...DEFAULT_SETTINGS, ...data };
@@ -1656,18 +1642,20 @@
                     } else {
                         pushToCloud('config');
                     }
-                }, (err) => {
-                    console.warn('Firestore config listener error:', err);
+                };
+                refConfig.on('value', onConfig, (err) => {
+                    console.warn('RTDB config listener error:', err);
                     cloud.status = 'error';
                     cloud.errorMsg = err.message || 'Gagal sinkronisasi';
                     render();
                 });
 
                 // 2) Listener real-time tka_state/bank_soal
-                const uBank = cloud.db.collection(COL_STATE).doc(DOC_BANK).onSnapshot((snap) => {
+                const refBank = cloud.db.ref(COL_STATE + '/' + DOC_BANK);
+                const onBank = (snap) => {
                     cloud.status = 'online';
-                    if (snap.exists) {
-                        const data = snap.data();
+                    const data = snap.val();
+                    if (data) {
                         cloud.isApplyingRemote = true;
                         try {
                             BANK_SOAL = {
@@ -1684,20 +1672,21 @@
                     } else {
                         pushToCloud('bank');
                     }
-                }, (err) => console.warn('Firestore bank_soal listener error:', err));
+                };
+                refBank.on('value', onBank, (err) => console.warn('RTDB bank_soal listener error:', err));
 
-                // 3) Listener real-time koleksi tka_peserta
-                const uPeserta = cloud.db.collection(COL_PESERTA).onSnapshot((snap) => {
+                // 3) Listener real-time tka_peserta
+                const refPeserta = cloud.db.ref(COL_PESERTA);
+                const onPeserta = (snap) => {
                     cloud.status = 'online';
-                    if (snap.empty) {
+                    const val = snap.val();
+                    if (!val) {
                         pushToCloud('all_students');
                         return;
                     }
-                    const remoteList = [];
-                    snap.forEach(doc => {
-                        const d = doc.data();
-                        if (d && d.nisn) remoteList.push(createStudent(d));
-                    });
+                    const remoteList = Object.values(val)
+                        .filter(d => d && d.nisn)
+                        .map(d => createStudent(d));
                     if (remoteList.length > 0) {
                         cloud.isApplyingRemote = true;
                         try {
@@ -1708,15 +1697,17 @@
                         }
                         if (state.view !== 'exam') render();
                     }
-                }, (err) => console.warn('Firestore tka_peserta listener error:', err));
+                };
+                refPeserta.on('value', onPeserta, (err) => console.warn('RTDB tka_peserta listener error:', err));
 
-                // 4) Listener real-time koleksi tka_hasil
-                const uHasil = cloud.db.collection(COL_HASIL).onSnapshot((snap) => {
-                    if (snap.empty) return;
+                // 4) Listener real-time tka_hasil
+                const refHasil = cloud.db.ref(COL_HASIL);
+                const onHasil = (snap) => {
+                    const val = snap.val();
+                    if (!val) return;
                     cloud.isApplyingRemote = true;
                     try {
-                        snap.forEach(doc => {
-                            const h = doc.data();
+                        Object.values(val).forEach(h => {
                             const idx = state.students.findIndex(x => x.nisn === h.nisn);
                             if (idx >= 0) {
                                 state.students[idx].status = h.status || state.students[idx].status;
@@ -1731,12 +1722,18 @@
                     if (state.view === 'proktor' && (state.proktorTab === 'peserta' || state.proktorTab === 'rekap')) {
                         render();
                     }
-                }, (err) => console.warn('Firestore tka_hasil listener error:', err));
+                };
+                refHasil.on('value', onHasil, (err) => console.warn('RTDB tka_hasil listener error:', err));
 
-                cloud.unsubs.push(uConfig, uBank, uPeserta, uHasil);
+                cloud.unsubs.push(
+                    () => refConfig.off('value', onConfig),
+                    () => refBank.off('value', onBank),
+                    () => refPeserta.off('value', onPeserta),
+                    () => refHasil.off('value', onHasil)
+                );
                 render();
             } catch (err) {
-                console.error('Inisialisasi Firebase compat gagal:', err);
+                console.error('Inisialisasi Firebase Realtime Database gagal:', err);
                 cloud.status = 'error';
                 cloud.errorMsg = err.message || 'Gagal terhubung';
                 render();
