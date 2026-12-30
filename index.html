@@ -463,9 +463,9 @@
             }
         }
 
-        function saveState() {
+        function saveState(section, payloadStudent) {
             saveLocalOnly();
-            pushToCloud();
+            pushToCloud(section, payloadStudent);
         }
 
         // Modal Info Koneksi Firebase Realtime Database
@@ -1759,16 +1759,21 @@
             const kelas = document.getElementById('ns-kelas').value.trim();
             const password = document.getElementById('ns-pass').value.trim();
             if (state.students.some(s => s.nisn === nisn)) return showToast('NISN sudah terdaftar!', 'error');
-            state.students.push(createStudent({ nama, nisn, kelas, password }));
-            saveState();
+            const newSt = createStudent({ nama, nisn, kelas, password });
+            state.students.push(newSt);
+            saveState('student', newSt);
             closeModal();
-            showToast('Peserta ditambahkan!', 'success');
+            showToast('Peserta ditambahkan & disinkronkan!', 'success');
             render();
         }
 
         function removeStudent(nisn) {
             state.students = state.students.filter(s => s.nisn !== nisn);
-            saveState();
+            saveLocalOnly();
+            if (cloud.db) {
+                cloud.db.ref(COL_PESERTA + '/' + String(nisn).trim()).remove();
+                cloud.db.ref(COL_HASIL + '/' + String(nisn).trim()).remove();
+            }
             showToast('Peserta dihapus.', 'warning');
             render();
         }
@@ -1806,8 +1811,8 @@
                         added++;
                     }
                 });
-                saveState();
-                showToast('Berhasil impor ' + added + ' peserta!', 'success');
+                saveState('all_students');
+                showToast('Berhasil impor ' + added + ' peserta & disinkronkan!', 'success');
                 render();
             };
             reader.readAsText(file);
@@ -1827,60 +1832,177 @@
             const isSur = SUBTEST_INFO[sub].isSurvey;
             openModal(`
                 <div class="p-5 overflow-y-auto">
-                    <h3 class="font-bold text-slate-800 mb-3">Tambah Soal Manual &mdash; ${escapeHtml(SUBTEST_INFO[sub].title)}</h3>
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-slate-800">Tambah Soal Manual &mdash; ${escapeHtml(SUBTEST_INFO[sub].title)}</h3>
+                        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none">&times;</button>
+                    </div>
                     <form onsubmit="submitNewQuestion(event, '${sub}')" class="space-y-3 text-xs">
-                        <input type="text" id="nq-domain" required placeholder="Domain / Aspek" value="${isSur ? 'Karakter' : 'Umum'}" class="w-full px-3 py-2 border rounded-xl">
-                        <textarea id="nq-stim" rows="2" placeholder="Stimulus / Konteks (opsional)" class="w-full px-3 py-2 border rounded-xl"></textarea>
-                        <textarea id="nq-q" rows="2" required placeholder="Pertanyaan / Pernyataan" class="w-full px-3 py-2 border rounded-xl"></textarea>
-                        <div class="grid grid-cols-2 gap-2">
-                            <input type="text" id="nq-a" required value="${isSur ? 'Sangat Tidak Sesuai' : ''}" placeholder="Opsi A" class="px-3 py-1.5 border rounded-lg">
-                            <input type="text" id="nq-b" required value="${isSur ? 'Tidak Sesuai' : ''}" placeholder="Opsi B" class="px-3 py-1.5 border rounded-lg">
-                            <input type="text" id="nq-c" required value="${isSur ? 'Sesuai' : ''}" placeholder="Opsi C" class="px-3 py-1.5 border rounded-lg">
-                            <input type="text" id="nq-d" required value="${isSur ? 'Sangat Sesuai' : ''}" placeholder="Opsi D" class="px-3 py-1.5 border rounded-lg">
+                        ${!isSur ? `
+                            <div>
+                                <label class="block font-bold text-slate-600 mb-1">Tipe Soal</label>
+                                <select id="nq-type" onchange="toggleQuestionTypeFields()" class="w-full px-3 py-2 border rounded-xl font-bold bg-white">
+                                    <option value="PG">Pilihan Ganda (PG)</option>
+                                    <option value="PGK">Pilihan Ganda Kompleks (PGK - lebih dari 1 jawaban)</option>
+                                    <option value="BS">Benar / Salah (BS - Tabel Pernyataan)</option>
+                                </select>
+                            </div>
+                        ` : '<input type="hidden" id="nq-type" value="SURVEI">'}
+                        <input type="text" id="nq-domain" required placeholder="Domain / Aspek" value="${isSur ? 'Karakter' : 'Teks Informasi'}" class="w-full px-3 py-2 border rounded-xl">
+                        <textarea id="nq-stim" rows="2" placeholder="Stimulus / Bacaan / Konteks (opsional)" class="w-full px-3 py-2 border rounded-xl"></textarea>
+                        <textarea id="nq-q" rows="2" required placeholder="Pertanyaan / Instruksi Soal" class="w-full px-3 py-2 border rounded-xl"></textarea>
+
+                        <!-- Field untuk PG, PGK, SURVEI -->
+                        <div id="nq-options-wrap" class="space-y-2">
+                            <div class="grid grid-cols-2 gap-2">
+                                <input type="text" id="nq-a" value="${isSur ? 'Sangat Tidak Sesuai' : ''}" placeholder="Opsi A" class="px-3 py-1.5 border rounded-lg">
+                                <input type="text" id="nq-b" value="${isSur ? 'Tidak Sesuai' : ''}" placeholder="Opsi B" class="px-3 py-1.5 border rounded-lg">
+                                <input type="text" id="nq-c" value="${isSur ? 'Sesuai' : ''}" placeholder="Opsi C" class="px-3 py-1.5 border rounded-lg">
+                                <input type="text" id="nq-d" value="${isSur ? 'Sangat Sesuai' : ''}" placeholder="Opsi D" class="px-3 py-1.5 border rounded-lg">
+                            </div>
+                            ${!isSur ? `
+                                <div id="nq-pg-key-wrap">
+                                    <label class="block font-bold text-slate-600 mb-1">Kunci Jawaban PG (A / B / C / D)</label>
+                                    <select id="nq-key" class="w-full px-3 py-2 border rounded-xl font-bold bg-white">
+                                        <option value="0">A</option>
+                                        <option value="1">B</option>
+                                        <option value="2">C</option>
+                                        <option value="3">D</option>
+                                    </select>
+                                </div>
+                                <div id="nq-pgk-key-wrap" class="hidden">
+                                    <label class="block font-bold text-slate-600 mb-1">Kunci Jawaban PGK (Centang yang benar)</label>
+                                    <div class="flex gap-4 p-2.5 bg-sky-50 border border-sky-200 rounded-xl font-bold">
+                                        <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="nq-pgk-0" class="w-4 h-4 accent-navy-600"> A</label>
+                                        <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="nq-pgk-1" class="w-4 h-4 accent-navy-600"> B</label>
+                                        <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="nq-pgk-2" class="w-4 h-4 accent-navy-600"> C</label>
+                                        <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="nq-pgk-3" class="w-4 h-4 accent-navy-600"> D</label>
+                                    </div>
+                                </div>
+                            ` : ''}
                         </div>
-                        ${!isSur ? '<input type="text" id="nq-key" required value="A" placeholder="Kunci (A/B/C/D)" class="w-full px-3 py-2 border rounded-xl uppercase font-bold">' : ''}
+
+                        <!-- Field khusus untuk BS (Benar / Salah) -->
+                        ${!isSur ? `
+                            <div id="nq-bs-wrap" class="hidden space-y-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Label Kolom 1</label>
+                                        <input type="text" id="nq-bs-l0" value="Benar" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Label Kolom 2</label>
+                                        <input type="text" id="nq-bs-l1" value="Salah" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                                    </div>
+                                </div>
+                                <div class="space-y-2 pt-1">
+                                    <div class="flex items-center gap-2">
+                                        <input type="text" id="nq-bs-t0" placeholder="Pernyataan 1..." class="flex-1 px-2.5 py-1.5 border rounded-lg bg-white">
+                                        <select id="nq-bs-k0" class="px-2 py-1.5 border rounded-lg font-bold bg-white">
+                                            <option value="0">Kolom 1</option>
+                                            <option value="1">Kolom 2</option>
+                                        </select>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <input type="text" id="nq-bs-t1" placeholder="Pernyataan 2..." class="flex-1 px-2.5 py-1.5 border rounded-lg bg-white">
+                                        <select id="nq-bs-k1" class="px-2 py-1.5 border rounded-lg font-bold bg-white">
+                                            <option value="0">Kolom 1</option>
+                                            <option value="1" selected>Kolom 2</option>
+                                        </select>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <input type="text" id="nq-bs-t2" placeholder="Pernyataan 3 (opsional)..." class="flex-1 px-2.5 py-1.5 border rounded-lg bg-white">
+                                        <select id="nq-bs-k2" class="px-2 py-1.5 border rounded-lg font-bold bg-white">
+                                            <option value="0">Kolom 1</option>
+                                            <option value="1">Kolom 2</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        ` : ''}
+
                         <div class="flex gap-2 pt-2">
-                            <button type="button" onclick="closeModal()" class="flex-1 bg-slate-200 py-2 rounded-xl font-bold">Batal</button>
-                            <button type="submit" class="flex-1 bg-navy-600 text-white py-2 rounded-xl font-bold">Simpan Soal</button>
+                            <button type="button" onclick="closeModal()" class="flex-1 bg-slate-200 py-2.5 rounded-xl font-bold">Batal</button>
+                            <button type="submit" class="flex-1 bg-navy-600 text-white py-2.5 rounded-xl font-bold">Simpan Soal</button>
                         </div>
                     </form>
                 </div>
             `, 'max-w-lg');
         }
 
+        function toggleQuestionTypeFields() {
+            const type = document.getElementById('nq-type')?.value || 'PG';
+            const optWrap = document.getElementById('nq-options-wrap');
+            const pgKey = document.getElementById('nq-pg-key-wrap');
+            const pgkKey = document.getElementById('nq-pgk-key-wrap');
+            const bsWrap = document.getElementById('nq-bs-wrap');
+            if (type === 'BS') {
+                if (optWrap) optWrap.classList.add('hidden');
+                if (bsWrap) bsWrap.classList.remove('hidden');
+            } else {
+                if (optWrap) optWrap.classList.remove('hidden');
+                if (bsWrap) bsWrap.classList.add('hidden');
+                if (pgKey) pgKey.classList.toggle('hidden', type !== 'PG');
+                if (pgkKey) pgkKey.classList.toggle('hidden', type !== 'PGK');
+            }
+        }
+
         function submitNewQuestion(e, sub) {
             e.preventDefault();
             const isSur = SUBTEST_INFO[sub].isSurvey;
+            const type = isSur ? 'SURVEI' : (document.getElementById('nq-type')?.value || 'PG');
             const item = {
                 id: sub.toUpperCase().slice(0, 3) + '-M' + Date.now().toString().slice(-4),
-                type: isSur ? 'SURVEI' : 'PG',
+                type,
                 domain: document.getElementById('nq-domain').value.trim(),
                 stimulus: document.getElementById('nq-stim').value.trim(),
-                question: document.getElementById('nq-q').value.trim(),
-                options: [
-                    document.getElementById('nq-a').value.trim(),
-                    document.getElementById('nq-b').value.trim(),
-                    document.getElementById('nq-c').value.trim(),
-                    document.getElementById('nq-d').value.trim()
-                ]
+                question: document.getElementById('nq-q').value.trim()
             };
-            if (isSur) {
-                item.weights = [1, 2, 3, 4];
+            if (type === 'BS') {
+                item.labels = [
+                    (document.getElementById('nq-bs-l0').value || 'Benar').trim(),
+                    (document.getElementById('nq-bs-l1').value || 'Salah').trim()
+                ];
+                item.statements = [];
+                [0, 1, 2].forEach(i => {
+                    const t = (document.getElementById('nq-bs-t' + i)?.value || '').trim();
+                    if (t) {
+                        item.statements.push({
+                            text: t,
+                            correct: parseInt(document.getElementById('nq-bs-k' + i).value, 10) || 0
+                        });
+                    }
+                });
+                if (!item.statements.length) return showToast('Isi minimal 1 pernyataan untuk soal Benar/Salah!', 'error');
             } else {
-                const map = { A: 0, B: 1, C: 2, D: 3 };
-                const k = document.getElementById('nq-key').value.trim().toUpperCase();
-                item.answer = map[k] !== undefined ? map[k] : 0;
+                item.options = [
+                    (document.getElementById('nq-a').value || 'Opsi A').trim(),
+                    (document.getElementById('nq-b').value || 'Opsi B').trim(),
+                    (document.getElementById('nq-c').value || 'Opsi C').trim(),
+                    (document.getElementById('nq-d').value || 'Opsi D').trim()
+                ];
+                if (isSur) {
+                    item.weights = [1, 2, 3, 4];
+                } else if (type === 'PGK') {
+                    const ans = [];
+                    [0, 1, 2, 3].forEach(i => {
+                        if (document.getElementById('nq-pgk-' + i)?.checked) ans.push(i);
+                    });
+                    if (!ans.length) return showToast('Centang minimal 1 kunci jawaban untuk PGK!', 'error');
+                    item.answer = ans;
+                } else {
+                    item.answer = parseInt(document.getElementById('nq-key').value, 10) || 0;
+                }
             }
             BANK_SOAL[sub].push(item);
-            saveState();
+            saveState('bank');
             closeModal();
-            showToast('Soal berhasil ditambahkan!', 'success');
+            showToast('Soal ' + type + ' berhasil ditambahkan & disinkronkan!', 'success');
             render();
         }
 
         function removeQuestion(sub, idx) {
             BANK_SOAL[sub].splice(idx, 1);
-            saveState();
+            saveState('bank');
             showToast('Soal dihapus.', 'warning');
             render();
         }
@@ -1889,9 +2011,14 @@
             const isSur = SUBTEST_INFO[sub].isSurvey;
             const csv = isSur
                 ? 'tipe;domain;stimulus;pertanyaan;opsi_a;opsi_b;opsi_c;opsi_d\nSURVEI;Mandiri;Menyiapkan buku sendiri.;Saya menyiapkan buku sesuai jadwal.;Sangat Tidak Sesuai;Tidak Sesuai;Sesuai;Sangat Sesuai'
-                : 'tipe;domain;stimulus;pertanyaan;opsi_a;opsi_b;opsi_c;opsi_d;kunci\nPG;Umum;Contoh bacaan singkat.;Contoh pertanyaan?;Pilihan A;Pilihan B;Pilihan C;Pilihan D;B';
+                : [
+                    'tipe;domain;stimulus;pertanyaan;opsi_a;opsi_b;opsi_c;opsi_d;kunci',
+                    'PG;Teks Informasi;Contoh bacaan singkat.;Ide pokok paragraf adalah?;Pilihan A;Pilihan B;Pilihan C;Pilihan D;B',
+                    'PGK;Teks Informasi;Bacaan tentang lingkungan.;Pilih dua pernyataan yang sesuai!;Opsi A;Opsi B;Opsi C;Opsi D;A,C',
+                    'BS;Teks Informasi;Teks singkat Benar/Salah.;Tentukan Benar atau Salah!;Pernyataan 1|0;Pernyataan 2|1;Pernyataan 3|0;;Benar/Salah'
+                ].join('\n');
             downloadFile('Template_Soal_' + sub.toUpperCase() + '.csv', csv, 'text/csv;charset=utf-8;');
-            showToast('Template soal CSV diunduh.', 'success');
+            showToast('Template soal CSV (PG, PGK, BS) diunduh.', 'success');
         }
 
         function downloadQuestionJSON(sub) {
@@ -1913,25 +2040,39 @@
                         items = arr;
                     } else {
                         const lines = txt.split(/\r?\n/).filter(Boolean);
+                        const map = { A: 0, B: 1, C: 2, D: 3 };
                         lines.forEach((line, i) => {
                             if (i === 0 && line.toLowerCase().startsWith('tipe')) return;
                             const c = line.split(';').map(x => x.trim());
                             if (c.length < 4) return;
                             const t = (c[0] || 'PG').toUpperCase();
-                            const opts = [c[4] || 'Opsi A', c[5] || 'Opsi B', c[6] || 'Opsi C', c[7] || 'Opsi D'];
                             const id = sub.toUpperCase().slice(0, 3) + '-U' + i;
                             if (t === 'SURVEI') {
+                                const opts = [c[4] || 'Sangat Tidak Sesuai', c[5] || 'Tidak Sesuai', c[6] || 'Sesuai', c[7] || 'Sangat Sesuai'];
                                 items.push({ id, type: 'SURVEI', domain: c[1] || 'Survei', stimulus: c[2] || '', question: c[3] || '', options: opts, weights: [1, 2, 3, 4] });
+                            } else if (t === 'PGK') {
+                                const opts = [c[4] || 'Opsi A', c[5] || 'Opsi B', c[6] || 'Opsi C', c[7] || 'Opsi D'];
+                                const keys = (c[8] || 'A,B').toUpperCase().split(/[,\s]+/).map(k => map[k]).filter(v => v !== undefined);
+                                items.push({ id, type: 'PGK', domain: c[1] || 'Umum', stimulus: c[2] || '', question: c[3] || '', options: opts, answer: keys.length ? keys : [0] });
+                            } else if (t === 'BS') {
+                                const labels = (c[8] && c[8].includes('/')) ? c[8].split('/').map(x => x.trim()) : ['Benar', 'Salah'];
+                                const stmts = [c[4], c[5], c[6], c[7]].filter(Boolean).map(raw => {
+                                    const parts = raw.split('|');
+                                    return { text: (parts[0] || '').trim(), correct: parseInt(parts[1], 10) === 1 ? 1 : 0 };
+                                });
+                                if (stmts.length) {
+                                    items.push({ id, type: 'BS', domain: c[1] || 'Umum', labels, stimulus: c[2] || '', question: c[3] || '', statements: stmts });
+                                }
                             } else {
-                                const map = { A: 0, B: 1, C: 2, D: 3 };
+                                const opts = [c[4] || 'Opsi A', c[5] || 'Opsi B', c[6] || 'Opsi C', c[7] || 'Opsi D'];
                                 items.push({ id, type: 'PG', domain: c[1] || 'Umum', stimulus: c[2] || '', question: c[3] || '', options: opts, answer: map[(c[8] || 'A').toUpperCase()] ?? 0 });
                             }
                         });
                     }
                     if (!items.length) return showToast('Tidak ada soal valid di file.', 'error');
                     BANK_SOAL[sub] = items;
-                    saveState();
-                    showToast('Berhasil mengganti ' + items.length + ' soal!', 'success');
+                    saveState('bank');
+                    showToast('Berhasil mengganti ' + items.length + ' soal & disinkronkan!', 'success');
                     render();
                 } catch (err) {
                     console.error(err);
